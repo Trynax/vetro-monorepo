@@ -1,5 +1,17 @@
 export const oftAbi = [
   {
+    anonymous: false,
+    inputs: [
+      { indexed: true, name: "guid", type: "bytes32" },
+      { indexed: false, name: "dstEid", type: "uint32" },
+      { indexed: true, name: "fromAddress", type: "address" },
+      { indexed: false, name: "amountSentLD", type: "uint256" },
+      { indexed: false, name: "amountReceivedLD", type: "uint256" },
+    ],
+    name: "OFTSent",
+    type: "event",
+  },
+  {
     inputs: [],
     name: "approvalRequired",
     outputs: [{ type: "bool" }],

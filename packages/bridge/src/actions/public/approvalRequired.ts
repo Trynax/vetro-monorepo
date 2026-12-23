@@ -8,9 +8,6 @@ export type ApprovalRequiredParams = {
   oftAddress: Address;
 };
 
-// Pure OFT contracts own their token ledger and debit the sender directly,
-// so no ERC20 allowance is needed. OFTAdapter contracts wrap a pre-existing
-// ERC20 and must `transferFrom` it into custody, which requires approval.
 export async function approvalRequired(
   client: Client,
   parameters: ApprovalRequiredParams,
