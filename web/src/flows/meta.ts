@@ -3,9 +3,10 @@ import type { FlowDefinition, RunningFlow } from "@vetro-protocol/tx-flow";
 import type { ActivityPage } from "components/base/activityList/types";
 import type { ToastContent } from "components/base/toast";
 import type { ExitTicket } from "pages/earn/types";
-import type { TokenWithGateway } from "types";
+import type { BridgeableToken, TokenWithGateway } from "types";
 import type { Address } from "viem";
 
+import type { bridgeSendFlow } from "./bridgeSend";
 import type { earnCancelWithdrawFlow } from "./earnCancelWithdraw";
 import type { earnClaimAllFlow } from "./earnClaimAll";
 import type { earnDepositFlow } from "./earnDeposit";
@@ -109,7 +110,18 @@ type EarnCancelWithdrawMeta = {
   type: "earn.cancel-withdraw";
 };
 
+type BridgeSendMeta = {
+  fromAmount: string;
+  fromToken: BridgeableToken;
+  startedWithApproval: boolean;
+  toAmount: string;
+  toToken: BridgeableToken;
+  tracked: TrackedSteps;
+  type: "bridge.send";
+};
+
 export type FlowMeta =
+  | BridgeSendMeta
   | CancelRedeemMeta
   | DepositMeta
   | EarnCancelWithdrawMeta
@@ -174,7 +186,10 @@ export type EarnCancelWithdrawEntry = Entry<
   EarnCancelWithdrawMeta
 >;
 
+export type BridgeSendEntry = Entry<typeof bridgeSendFlow, BridgeSendMeta>;
+
 export type FlowEntry =
+  | BridgeSendEntry
   | CancelRedeemEntry
   | DepositEntry
   | EarnCancelWithdrawEntry

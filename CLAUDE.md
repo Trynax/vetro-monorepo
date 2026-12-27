@@ -63,7 +63,7 @@ The `web/` app exposes the Swap, Earn, Borrow, Bridge, Liquidity, and Analytics 
 - **Export functions**: Export functions as declarations (`export function x()`); lint enforces it.
 - **Contract address param**: Name the target contract's param `address` in new actions, as viem does. Some older actions use `vaultAddress`/`gatewayAddress`/`oftAddress`; don't copy those names.
 - **Write actions**: Send one transaction and return the hash. When the contract has on-chain flags, a separate `check*` action reads them and returns the reason, or `undefined`.
-  - Exception, in migration to `@vetro-protocol/tx-flow`: the write actions of all packages other than `gateway` and `earn` still return `{ emitter, promise }` via `to-promise-event`. Don't add new actions in that form.
+  - Exception, in migration to `@vetro-protocol/tx-flow`: the write actions of all packages other than `bridge`, `earn` and `gateway` still return `{ emitter, promise }` via `to-promise-event`. Don't add new actions in that form.
 - **Error paths**: Write-action tests cover each reason that the action and its `check*` action give (no account or chain, validation, on-chain flags), and the error of `writeContract`, as the `gateway` tests do.
 - **README**: Purpose, how it works where the caller must know (e.g. auto-approval, dust), examples where they help, each export with one line on what it does or returns and its non-obvious defaults, and the events with when they fire; for `cli`, commands, flags and output format. Param details go in TSDoc on the params type.
 - **Match sibling packages**: A new package or action follows the closest migrated one (`gateway`) in validation, `check*` reasons and test coverage. Note each intended difference in the PR.

@@ -55,32 +55,33 @@ export const fetchBridgeNetworkFee = async function ({
     }),
   );
 
-  const [fee, needsApproval, { amountReceived }] = await Promise.all([
-    queryClient.ensureQueryData(
-      previewBridgeQueryOptions({
-        amount,
-        client,
-        destinationChainId,
-        oftAddress,
-        recipient,
-        sourceChainId,
-      }),
-    ),
-    approvalRequired(client, { oftAddress }),
-    queryClient.ensureQueryData(
-      quoteOftOptions({
-        amount,
-        client,
-        destinationChainId,
-        oftAddress,
-        sourceChainId,
-      }),
-    ),
-  ]);
+  const [fee, needsApproval, { amountReceived, amountSent }] =
+    await Promise.all([
+      queryClient.ensureQueryData(
+        previewBridgeQueryOptions({
+          amount,
+          client,
+          destinationChainId,
+          oftAddress,
+          recipient,
+          sourceChainId,
+        }),
+      ),
+      approvalRequired(client, { oftAddress }),
+      queryClient.ensureQueryData(
+        quoteOftOptions({
+          amount,
+          client,
+          destinationChainId,
+          oftAddress,
+          sourceChainId,
+        }),
+      ),
+    ]);
 
   const approvalGasPromise = needsApproval
     ? estimateApprovalGasUnits({
-        amount,
+        amount: amountSent,
         approveAmount,
         client,
         owner,

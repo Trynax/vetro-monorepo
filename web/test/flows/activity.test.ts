@@ -40,7 +40,7 @@ const track = function (
 ) {
   const emitter = new EventEmitter();
   const flow = {
-    getSnapshot: () => ({ account, path, ...snapshot }),
+    getSnapshot: () => ({ account, chainId: 43111, path, ...snapshot }),
     on(event: string, listener: (...args: unknown[]) => void) {
       emitter.on(event, listener);
       return flow;
@@ -70,6 +70,7 @@ describe("trackSteps: activity", function () {
     expect(addActivity).not.toHaveBeenCalled();
     emit("user-signed-deposit", hashA);
     expect(addActivity).toHaveBeenCalledExactlyOnceWith(account, {
+      chainId: 43111,
       date: 1234,
       page: "swap",
       status: "pending",

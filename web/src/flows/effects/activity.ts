@@ -32,7 +32,8 @@ const trackActivity = function ({
   stepId: string;
 }) {
   // A flow that resumes after a reload emits no signature event again.
-  const saved = findVisit(flow.getSnapshot(), stepId)?.state;
+  const snapshot = flow.getSnapshot();
+  const saved = findVisit(snapshot, stepId)?.state;
   let hash: Hash | undefined =
     saved && "hash" in saved ? saved.hash : undefined;
   const markFailed = function () {
@@ -48,6 +49,7 @@ const trackActivity = function ({
     .on(`user-signed-${stepId}`, function (signed: Hash) {
       hash = signed;
       addActivity(account, {
+        chainId: snapshot.chainId,
         date: unixNowTimestamp(),
         page: activity.page,
         status: "pending",

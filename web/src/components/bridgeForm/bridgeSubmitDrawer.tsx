@@ -10,8 +10,9 @@ import {
   stepStatus,
 } from "components/base/verticalStepper";
 import { DrawerFeesContainer } from "components/feesContainer";
+import { withFailureDescription } from "components/swapForm/swapProgressDrawer";
 import { getChainById } from "networks";
-import { type ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { BridgeableToken } from "types";
 import { getNativeToken } from "utils/nativeToken";
@@ -19,19 +20,16 @@ import { getNativeToken } from "utils/nativeToken";
 import { BridgeFees } from "./bridgeFees";
 import { TokenChainLogo } from "./tokenChainLogo";
 
-export type BridgeFlowStatus =
+type BridgeFlowStatus =
   | "approve-error"
   | "approved"
   | "approving"
-  | "idle"
   | "send-error"
   | "send-ready"
   | "sending"
   | "sent";
 
-type ActiveStatus = Exclude<BridgeFlowStatus, "idle">;
-
-const approveStepStatuses: Record<ActiveStatus, Step["status"]> = {
+const approveStepStatuses: Record<BridgeFlowStatus, Step["status"]> = {
   "approve-error": stepStatus.failed,
   approved: stepStatus.completed,
   approving: stepStatus.progress,
@@ -41,7 +39,7 @@ const approveStepStatuses: Record<ActiveStatus, Step["status"]> = {
   sent: stepStatus.completed,
 };
 
-const sendStepStatuses: Record<ActiveStatus, Step["status"]> = {
+const sendStepStatuses: Record<BridgeFlowStatus, Step["status"]> = {
   "approve-error": stepStatus.notReady,
   approved: stepStatus.ready,
   approving: stepStatus.notReady,
@@ -51,7 +49,7 @@ const sendStepStatuses: Record<ActiveStatus, Step["status"]> = {
   sent: stepStatus.completed,
 };
 
-const waitingStepStatuses: Record<ActiveStatus, Step["status"]> = {
+const waitingStepStatuses: Record<BridgeFlowStatus, Step["status"]> = {
   "approve-error": stepStatus.notReady,
   approved: stepStatus.notReady,
   approving: stepStatus.notReady,
@@ -62,38 +60,39 @@ const waitingStepStatuses: Record<ActiveStatus, Step["status"]> = {
 };
 
 type Props = {
-  flowStatus: ActiveStatus;
+  failureDescription?: string;
+  fees?: Pick<
+    ComponentProps<typeof BridgeFees>,
+    "layerZeroFee" | "networkFee" | "total"
+  >;
+  flowStatus: BridgeFlowStatus;
   fromAmount: string;
   fromToken: BridgeableToken;
+  notice?: ReactNode;
   onClose: VoidFunction;
-  onRetry: VoidFunction;
+  onRetry?: VoidFunction;
   showApproveStep: boolean;
   toAmount: string;
   toToken: BridgeableToken;
-} & Pick<
-  ComponentProps<typeof BridgeFees>,
-  "layerZeroFee" | "networkFee" | "total"
->;
+};
 
 export function BridgeSubmitDrawer({
+  failureDescription,
+  fees,
   flowStatus,
   fromAmount,
   fromToken,
-  layerZeroFee,
-  networkFee,
+  notice,
   onClose,
   onRetry,
   showApproveStep,
   toAmount,
-  total,
   toToken,
 }: Props) {
   const { t } = useTranslation();
 
   const fromChain = getChainById(fromToken.chainId);
   const toChain = getChainById(toToken.chainId);
-
-  const isError = flowStatus === "approve-error" || flowStatus === "send-error";
 
   const steps: Step[] = [
     {
@@ -139,14 +138,11 @@ export function BridgeSubmitDrawer({
           />
         </TokenInteractionList>
 
-        <DrawerFeesContainer>
-          <BridgeFees
-            layerZeroFee={layerZeroFee}
-            nativeToken={getNativeToken(fromChain)}
-            networkFee={networkFee}
-            total={total}
-          />
-        </DrawerFeesContainer>
+        {fees && (
+          <DrawerFeesContainer>
+            <BridgeFees {...fees} nativeToken={getNativeToken(fromChain)} />
+          </DrawerFeesContainer>
+        )}
 
         <div className="flex-1" />
 
@@ -155,11 +151,14 @@ export function BridgeSubmitDrawer({
             {t("pages.bridge.progress.bridge-progress")}
           </p>
           <div className="border-t border-gray-200">
-            <VerticalStepper steps={steps} />
+            <VerticalStepper
+              steps={withFailureDescription(steps, failureDescription)}
+            />
           </div>
+          {notice}
         </div>
 
-        <DrawerRetryFooter onRetry={isError ? onRetry : undefined} />
+        <DrawerRetryFooter onRetry={onRetry} />
       </div>
     </Drawer>
   );

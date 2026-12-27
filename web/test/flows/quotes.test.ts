@@ -1,3 +1,4 @@
+import { encodeSend } from "@vetro-protocol/bridge/actions";
 import { stakingVaultAbi } from "@vetro-protocol/earn";
 import type { StepContext, WalletClient } from "@vetro-protocol/tx-flow";
 import {
@@ -8,6 +9,7 @@ import {
 } from "viem";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { bridgeSendFlow } from "../../src/flows/bridgeSend";
 import { earnCancelWithdrawFlow } from "../../src/flows/earnCancelWithdraw";
 import { earnClaimAllFlow } from "../../src/flows/earnClaimAll";
 import { earnDepositFlow } from "../../src/flows/earnDeposit";
@@ -43,14 +45,42 @@ vi.mock("@vetro-protocol/earn/actions", async (importOriginal) => ({
   getInstantWithdrawWhitelist: vi.fn(),
 }));
 
+vi.mock("@vetro-protocol/bridge/actions", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  approvalRequired: vi.fn(),
+  checkSend: vi.fn(),
+  quoteOft: vi.fn(),
+  quoteSend: vi.fn(),
+}));
+
 vi.mock("viem-erc20/actions", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   allowance: vi.fn(),
 }));
 
+vi.mock("viem/actions", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  estimateContractGas: vi.fn(),
+  estimateFeesPerGas: vi.fn(),
+  estimateGas: vi.fn(),
+  getBalance: vi.fn(),
+  getChainId: vi.fn(),
+}));
+
+vi.mock("wagmi/actions", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  switchChain: vi.fn(),
+}));
+
+vi.mock("providers/web3Provider", () => ({ config: { name: "config" } }));
+
+const bridge = await import("@vetro-protocol/bridge/actions");
 const earn = await import("@vetro-protocol/earn/actions");
 const gateway = await import("@vetro-protocol/gateway/actions");
 const erc20 = await import("viem-erc20/actions");
+const viemActions = await import("viem/actions");
+const wagmiActions = await import("wagmi/actions");
+const { config } = await import("providers/web3Provider");
 
 const address = "0x0000000000000000000000000000000000000001";
 const token = "0x0000000000000000000000000000000000000002";
@@ -587,5 +617,329 @@ describe("the earn withdraw checks", function () {
       before(createContext({ input: withdrawInput("queued"), resendCount: 0 })),
     ).rejects.toThrow("The flow has no withdraw request");
     expect(earn.checkClaimWithdraw).not.toHaveBeenCalled();
+  });
+});
+
+describe("the bridge checks", function () {
+  const oft = "0x0000000000000000000000000000000000000007";
+  const destinationChainId = 43111;
+  const sourceClient = { name: "source" } as unknown as Client;
+  const destinationClient = { name: "destination" } as unknown as Client;
+  const fee = { lzTokenFee: 0n, nativeFee: 100n };
+
+  const bridgeInput = {
+    address: oft,
+    amount: 1_000n,
+    amountSent: 995n,
+    approveAmount: 10_000n,
+    destinationChainId,
+    minAmount: 990n,
+    recipient: account,
+    token,
+  } as const;
+
+  const createBridgeContext = ({
+    approveAmount = 10_000n,
+    resendCount = 0,
+    results,
+  }: {
+    approveAmount?: bigint | null;
+    resendCount?: number;
+    results?: StepContext<typeof bridgeInput>["results"];
+  } = {}) => ({
+    ...createContext({
+      input: { ...bridgeInput, approveAmount: approveAmount ?? undefined },
+      resendCount,
+      results,
+    }),
+    publicClients: { 1: sourceClient, [destinationChainId]: destinationClient },
+  });
+
+  const approveBefore = (resendCount = 0) =>
+    getBefore(bridgeSendFlow.steps.approve)(
+      createBridgeContext({ resendCount }),
+    );
+
+  const sendBefore = (resendCount = 0) =>
+    getBefore(bridgeSendFlow.steps.send)(createBridgeContext({ resendCount }));
+
+  beforeEach(function () {
+    vi.mocked(bridge.checkSend).mockResolvedValue(undefined);
+    vi.mocked(bridge.quoteSend).mockResolvedValue(fee);
+    vi.mocked(viemActions.getChainId).mockResolvedValue(1);
+    vi.mocked(viemActions.estimateFeesPerGas).mockResolvedValue({
+      maxFeePerGas: 2n,
+      maxPriorityFeePerGas: 1n,
+    });
+  });
+
+  describe.each([
+    ["approve", approveBefore],
+    ["send", sendBefore],
+  ])("the wallet chain in the %s step", function (_, before) {
+    beforeEach(function () {
+      vi.mocked(bridge.approvalRequired).mockResolvedValue(false);
+      vi.mocked(viemActions.estimateGas).mockResolvedValue(50n);
+      vi.mocked(viemActions.getBalance).mockResolvedValue(1_000n);
+    });
+
+    it("does not ask for a switch when the wallet is on the source chain", async function () {
+      await before();
+      expect(wagmiActions.switchChain).not.toHaveBeenCalled();
+    });
+
+    it("switches the wallet to the source chain with wagmi", async function () {
+      vi.mocked(viemActions.getChainId).mockResolvedValue(10);
+      vi.mocked(wagmiActions.switchChain).mockResolvedValue({} as never);
+      await before();
+      expect(wagmiActions.switchChain).toHaveBeenCalledExactlyOnceWith(config, {
+        chainId: 1,
+      });
+    });
+
+    it("fails with wrong-chain when the user declines the switch", async function () {
+      vi.mocked(viemActions.getChainId).mockResolvedValue(10);
+      vi.mocked(wagmiActions.switchChain).mockRejectedValue(
+        new Error("User rejected"),
+      );
+      await expect(before()).rejects.toMatchObject({ code: "wrong-chain" });
+    });
+
+    it("does not switch the wallet when a check fails", async function () {
+      vi.mocked(viemActions.getChainId).mockResolvedValue(10);
+      vi.mocked(viemActions.getBalance).mockResolvedValue(99n);
+      await expect(before()).rejects.toThrow("insufficient balance for fee");
+      expect(wagmiActions.switchChain).not.toHaveBeenCalled();
+    });
+  });
+
+  it("fails the approval with the reason of checkSend, before it reads the chain", async function () {
+    vi.mocked(bridge.checkSend).mockResolvedValue(
+      "Destination chain must be different from source chain",
+    );
+    await expect(approveBefore()).rejects.toThrow(
+      "Destination chain must be different from source chain",
+    );
+    expect(bridge.checkSend).toHaveBeenCalledExactlyOnceWith(sourceClient, {
+      address: oft,
+      amount: 1_000n,
+      destinationChainId,
+      minAmount: 990n,
+      recipient: account,
+    });
+    expect(bridge.approvalRequired).not.toHaveBeenCalled();
+    expect(viemActions.getBalance).not.toHaveBeenCalled();
+  });
+
+  it("fails the approval when the native balance is below the fee", async function () {
+    vi.mocked(bridge.approvalRequired).mockResolvedValue(false);
+    vi.mocked(viemActions.getBalance).mockResolvedValue(99n);
+    await expect(approveBefore()).rejects.toThrow(
+      "insufficient balance for fee",
+    );
+  });
+
+  it("skips the allowance and the approval gas of a native OFT", async function () {
+    vi.mocked(bridge.approvalRequired).mockResolvedValue(false);
+    vi.mocked(viemActions.getBalance).mockResolvedValue(100n);
+    await expect(approveBefore()).resolves.toEqual({
+      amountSent: 995n,
+      approveAmount: 10_000n,
+      minAmount: 990n,
+      needsApproval: false,
+    });
+    expect(erc20.allowance).not.toHaveBeenCalled();
+    expect(viemActions.estimateContractGas).not.toHaveBeenCalled();
+  });
+
+  it("skips the approval when the allowance covers the amount sent, but not the dust of the input", async function () {
+    vi.mocked(bridge.approvalRequired).mockResolvedValue(true);
+    vi.mocked(erc20.allowance).mockResolvedValue(995n);
+    vi.mocked(viemActions.getBalance).mockResolvedValue(100n);
+    await expect(approveBefore()).resolves.toEqual({
+      amountSent: 995n,
+      approveAmount: 10_000n,
+      minAmount: 990n,
+      needsApproval: false,
+    });
+    expect(erc20.allowance).toHaveBeenCalledExactlyOnceWith(sourceClient, {
+      address: token,
+      owner: account,
+      spender: oft,
+    });
+    expect(viemActions.estimateContractGas).not.toHaveBeenCalled();
+  });
+
+  const mockApproval = function (balance: bigint) {
+    vi.mocked(bridge.approvalRequired).mockResolvedValue(true);
+    vi.mocked(erc20.allowance).mockResolvedValue(994n);
+    vi.mocked(viemActions.getBalance).mockResolvedValue(balance);
+    vi.mocked(viemActions.estimateContractGas).mockResolvedValue(10n);
+  };
+
+  it("fails the approval when the native balance is below the fee plus the approval gas", async function () {
+    mockApproval(119n);
+    await expect(approveBefore()).rejects.toThrow(
+      "insufficient balance for fee and gas",
+    );
+    expect(viemActions.estimateContractGas).toHaveBeenCalledExactlyOnceWith(
+      sourceClient,
+      expect.objectContaining({
+        account,
+        address: token,
+        args: [oft, 10_000n],
+        functionName: "approve",
+      }),
+    );
+  });
+
+  it("sends the approval when the native balance covers the fee plus the approval gas", async function () {
+    mockApproval(120n);
+    await expect(approveBefore()).resolves.toEqual({
+      amountSent: 995n,
+      approveAmount: 10_000n,
+      minAmount: 990n,
+      needsApproval: true,
+    });
+  });
+
+  it.each([
+    [0, 995n],
+    [1, 992n],
+  ])(
+    "approves the quoted amount sent when the input has no approve amount (retry %s)",
+    async function (resendCount, expected) {
+      mockApproval(120n);
+      vi.mocked(bridge.quoteOft).mockResolvedValue({
+        amountReceived: 985n,
+        amountSent: 992n,
+      });
+      vi.mocked(erc20.allowance).mockResolvedValue(expected - 1n);
+      await expect(
+        getBefore(bridgeSendFlow.steps.approve)(
+          createBridgeContext({ approveAmount: null, resendCount }),
+        ),
+      ).resolves.toMatchObject({
+        approveAmount: expected,
+        needsApproval: true,
+      });
+      expect(viemActions.estimateContractGas).toHaveBeenCalledExactlyOnceWith(
+        sourceClient,
+        expect.objectContaining({ args: [oft, expected] }),
+      );
+    },
+  );
+
+  it("sends the min-out of the input on the first try", async function () {
+    vi.mocked(viemActions.getBalance).mockResolvedValue(1_000n);
+    vi.mocked(viemActions.estimateGas).mockResolvedValue(50n);
+    await expect(sendBefore()).resolves.toStrictEqual({
+      fee,
+      minAmount: 990n,
+      preview: undefined,
+    });
+    expect(bridge.quoteOft).not.toHaveBeenCalled();
+    expect(bridge.quoteSend).toHaveBeenCalledExactlyOnceWith(sourceClient, {
+      amount: 1_000n,
+      destinationChainId,
+      minAmount: 990n,
+      oftAddress: oft,
+      recipient: account,
+    });
+    expect(viemActions.estimateGas).toHaveBeenCalledExactlyOnceWith(
+      sourceClient,
+      {
+        account,
+        data: encodeSend({
+          amount: 1_000n,
+          destinationChainId,
+          fee,
+          minAmount: 990n,
+          recipient: account,
+          refundAddress: account,
+        }),
+        to: oft,
+        value: 100n,
+      },
+    );
+  });
+
+  it("quotes the received amount again on a retry of the approval, and checks and quotes the fee with the new min-out", async function () {
+    vi.mocked(bridge.approvalRequired).mockResolvedValue(false);
+    vi.mocked(bridge.quoteOft).mockResolvedValue({
+      amountReceived: 985n,
+      amountSent: 992n,
+    });
+    vi.mocked(viemActions.getBalance).mockResolvedValue(100n);
+    await expect(approveBefore(1)).resolves.toEqual({
+      amountSent: 992n,
+      approveAmount: 10_000n,
+      minAmount: 985n,
+      needsApproval: false,
+      preview: 985n,
+    });
+    expect(bridge.checkSend).toHaveBeenCalledExactlyOnceWith(
+      sourceClient,
+      expect.objectContaining({ minAmount: 985n }),
+    );
+    expect(bridge.quoteSend).toHaveBeenCalledExactlyOnceWith(
+      sourceClient,
+      expect.objectContaining({ minAmount: 985n }),
+    );
+  });
+
+  it("sends the new min-out of a retried approval on the first try of the send", async function () {
+    vi.mocked(viemActions.getBalance).mockResolvedValue(1_000n);
+    vi.mocked(viemActions.estimateGas).mockResolvedValue(50n);
+    await expect(
+      getBefore(bridgeSendFlow.steps.send)(
+        createBridgeContext({
+          results: {
+            approve: { amountSent: 992n, minAmount: 985n, preview: 985n },
+          },
+        }),
+      ),
+    ).resolves.toStrictEqual({ fee, minAmount: 985n, preview: 985n });
+    expect(bridge.quoteOft).not.toHaveBeenCalled();
+    expect(bridge.checkSend).toHaveBeenCalledExactlyOnceWith(
+      sourceClient,
+      expect.objectContaining({ minAmount: 985n }),
+    );
+  });
+
+  it("quotes the send again on a retry, and checks and quotes the fee with the new min-out", async function () {
+    vi.mocked(bridge.quoteOft).mockResolvedValue({
+      amountReceived: 985n,
+      amountSent: 992n,
+    });
+    vi.mocked(viemActions.getBalance).mockResolvedValue(1_000n);
+    vi.mocked(viemActions.estimateGas).mockResolvedValue(50n);
+    await expect(sendBefore(1)).resolves.toStrictEqual({
+      fee,
+      minAmount: 985n,
+      preview: 985n,
+    });
+    expect(bridge.checkSend).toHaveBeenCalledExactlyOnceWith(
+      sourceClient,
+      expect.objectContaining({ minAmount: 985n }),
+    );
+    expect(bridge.quoteSend).toHaveBeenCalledExactlyOnceWith(
+      sourceClient,
+      expect.objectContaining({ minAmount: 985n }),
+    );
+  });
+
+  it("fails the send when the native balance is below the fee, before it estimates the gas", async function () {
+    vi.mocked(viemActions.getBalance).mockResolvedValue(99n);
+    await expect(sendBefore()).rejects.toThrow("insufficient balance for fee");
+    expect(viemActions.estimateGas).not.toHaveBeenCalled();
+  });
+
+  it("fails the send when the native balance is below the fee plus the send gas", async function () {
+    vi.mocked(viemActions.getBalance).mockResolvedValue(199n);
+    vi.mocked(viemActions.estimateGas).mockResolvedValue(50n);
+    await expect(sendBefore()).rejects.toThrow(
+      "insufficient balance for fee and gas",
+    );
   });
 });

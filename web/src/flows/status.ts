@@ -281,6 +281,25 @@ export const getRequestRedeemFlowStatus = (
     startedWithApproval,
   });
 
+export const getBridgeFlowStatus = (
+  snapshot: FlowSnapshot,
+  { startedWithApproval }: { startedWithApproval: boolean },
+) =>
+  getApproveThenSendStatus({
+    names: {
+      approved: "approved",
+      approveError: "approve-error",
+      approving: "approving",
+      done: "sent",
+      error: "send-error",
+      ready: "send-ready",
+      sending: "sending",
+    } as const,
+    sendStepId: "send",
+    snapshot,
+    startedWithApproval,
+  });
+
 export const getClaimFlowStatus = function (snapshot: FlowSnapshot) {
   const visit = getCurrentVisit(snapshot);
   if (snapshot.status === "succeeded" || !visit) {

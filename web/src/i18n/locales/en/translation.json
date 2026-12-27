@@ -277,7 +277,8 @@
         "send-title": "Confirm in wallet",
         "title": "Bridge in progress",
         "waiting-description": "We're waiting for funds to arrive from the source chain — this can take a few minutes.",
-        "waiting-title": "Waiting for funds to arrive"
+        "waiting-title": "Waiting for funds to arrive",
+        "wrong-chain": "Switch your wallet to {{chain}}, then retry."
       },
       "select-from-chain": "Select source chain",
       "select-to-chain": "Select destination chain",

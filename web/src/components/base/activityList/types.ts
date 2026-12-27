@@ -17,6 +17,7 @@ export type ActivityRow = {
 };
 
 export type Activity = {
+  chainId?: number;
   date: number;
   page: ActivityPage;
   status: ActivityStatus;

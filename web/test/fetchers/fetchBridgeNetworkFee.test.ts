@@ -68,11 +68,13 @@ describe("fetchBridgeNetworkFee", function () {
 
   function createPrepopulatedQueryClient({
     amountReceived = 99n,
+    amountSent = amountReceived,
     balance = 1000n,
     chainId = sourceChainId,
     nativeFee = 5n,
   }: {
     amountReceived?: bigint;
+    amountSent?: bigint;
     balance?: bigint;
     chainId?: number;
     nativeFee?: bigint;
@@ -99,7 +101,7 @@ describe("fetchBridgeNetworkFee", function () {
         oftAddress,
         sourceChainId: chainId,
       }),
-      { amountReceived, amountSent: amountReceived },
+      { amountReceived, amountSent },
     );
     return queryClient;
   }
@@ -125,7 +127,7 @@ describe("fetchBridgeNetworkFee", function () {
     const approvalGas = 46_000n;
     const sendGas = 250_000n;
     const networkFeeWei = parseEther("0.01");
-    const queryClient = createPrepopulatedQueryClient();
+    const queryClient = createPrepopulatedQueryClient({ amountSent: 98n });
 
     vi.mocked(approvalRequired).mockResolvedValue(true);
     vi.mocked(estimateApprovalGasUnits).mockResolvedValue(approvalGas);
@@ -150,7 +152,9 @@ describe("fetchBridgeNetworkFee", function () {
 
     // 0.01 ETH * $2000 = $20
     expect(result).toBeCloseTo(20);
-    expect(estimateApprovalGasUnits).toHaveBeenCalledOnce();
+    expect(estimateApprovalGasUnits).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ amount: 98n, approveAmount: 100n }),
+    );
     expect(estimateFeesQueryOptions).toHaveBeenCalledWith(
       expect.objectContaining({ gasUnits: approvalGas + sendGas }),
     );

@@ -17,6 +17,7 @@ import {
 } from "stores/flowStore";
 import { useAccount, useWalletClient } from "wagmi";
 
+import { BridgeSendFlowDrawer } from "./bridgeSendFlowDrawer";
 import { EarnClaimAllFlowDrawer } from "./earnClaimAllFlowDrawer";
 import { EarnDepositFlowDrawer } from "./earnDepositFlowDrawer";
 import { EarnWithdrawFlowDrawer } from "./earnWithdrawFlowDrawer";
@@ -61,6 +62,9 @@ function HostedFlow({ flowId }: { flowId: string }) {
   }
   if (entry.meta.type.startsWith("earn.")) {
     return <HostedEarnFlow entry={entry} flowId={flowId} onClose={onClose} />;
+  }
+  if (isEntryOf(entry, "bridge.send")) {
+    return <BridgeSendFlowDrawer entry={entry} />;
   }
   if (isEntryOf(entry, "gateway.cancel-redeem-request")) {
     return (

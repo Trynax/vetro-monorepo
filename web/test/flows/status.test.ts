@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import {
+  getBridgeFlowStatus,
   getClaimFlowStatus,
   getClaimVaultStatuses,
   getDepositFlowStatus,
@@ -819,5 +820,74 @@ describe("the output of a flow", function () {
     expect(
       getRedeemOutput(redeemSnapshot({ preview: undefined, snapshot })),
     ).toBeUndefined();
+  });
+});
+
+describe("getBridgeFlowStatus", function () {
+  it.each<[[string, StateName][], boolean, string]>([
+    [[["approve", "idle"]], true, "approving"],
+    [[["approve", "idle"]], false, "send-ready"],
+    [[["approve", "pending"]], true, "approving"],
+    [[["approve", "rejected"]], true, "approve-error"],
+    [
+      [
+        ["approve", "succeeded"],
+        ["send", "idle"],
+      ],
+      true,
+      "approved",
+    ],
+    [
+      [
+        ["approve", "skipped"],
+        ["send", "signing"],
+      ],
+      false,
+      "send-ready",
+    ],
+    [
+      [
+        ["approve", "skipped"],
+        ["send", "pending"],
+      ],
+      false,
+      "sending",
+    ],
+    [
+      [
+        ["approve", "skipped"],
+        ["send", "failed-prepare"],
+      ],
+      false,
+      "send-error",
+    ],
+    [
+      [
+        ["approve", "skipped"],
+        ["send", "reverted"],
+      ],
+      false,
+      "send-error",
+    ],
+  ])(
+    "maps the visits %j with startedWithApproval %s to %s",
+    function (steps, startedWithApproval, expected) {
+      expect(
+        getBridgeFlowStatus(create(steps, "paused"), { startedWithApproval }),
+      ).toBe(expected);
+    },
+  );
+
+  it("maps a succeeded flow to sent", function () {
+    const snapshot = create(
+      [
+        ["approve", "skipped"],
+        ["send", "succeeded"],
+      ],
+      "succeeded",
+    );
+    expect(getBridgeFlowStatus(snapshot, { startedWithApproval: false })).toBe(
+      "sent",
+    );
   });
 });
