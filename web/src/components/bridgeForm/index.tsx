@@ -28,6 +28,7 @@ import { getNativeToken } from "utils/nativeToken";
 import { formatAmount, parseTokenUnits } from "utils/token";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 
+import { getBridgeActivityText } from "./bridgeActivity";
 import { BridgeFees } from "./bridgeFees";
 import { BridgeSubmitButton } from "./bridgeSubmitButton";
 import { BridgeTokenFiatValue } from "./bridgeTokenFiatValue";
@@ -233,10 +234,10 @@ export function BridgeForm() {
           {
             activity: {
               page: "bridge",
-              text: t("pages.bridge.activity.bridge-text", {
+              text: getBridgeActivityText({
                 amount: toAmountDisplay,
-                count: Number(toAmountDisplay),
                 symbol: fromToken.symbol,
+                t,
               }),
               title: `${t("nav.bridge")} · ${t(
                 "pages.bridge.activity.bridge-title",

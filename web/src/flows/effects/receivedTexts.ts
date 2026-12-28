@@ -1,8 +1,10 @@
+import { getBridgeActivityText } from "components/bridgeForm/bridgeActivity";
 import {
   getClaimActivityText,
   getStakeActivityText,
   getSwapActivity,
 } from "components/swapForm/swapActivity";
+import { findOftSent } from "flows/bridgeSend";
 import { type EarnClaimVault, type FlowEntry, isEntryOf } from "flows/meta";
 import {
   findReceiptVisitNumber,
@@ -97,6 +99,32 @@ const getRedeemTexts = function ({
   return { text: activity.text, toast };
 };
 
+const getBridgeTexts = function ({
+  entry,
+  receipt,
+}: {
+  entry: Extract<FlowEntry, { meta: { type: "bridge.send" } }>;
+  receipt: TransactionReceipt;
+}) {
+  const { account, input } = entry.flow.getSnapshot();
+  const { decimals, symbol } = entry.meta.fromToken;
+  const sent = findOftSent({
+    account,
+    address: input.address,
+    logs: receipt.logs,
+  });
+  return (
+    sent && {
+      text: getBridgeActivityText({
+        amount: formatUnits(sent.args.amountReceivedLD, decimals),
+        symbol,
+        t: i18next.t,
+      }),
+      toast: undefined,
+    }
+  );
+};
+
 const getClaimText = ({ amount, peggedToken }: EarnClaimVault) =>
   i18next.t("pages.earn.activity.claim-withdraw-text", {
     amount: formatAmount({
@@ -123,7 +151,8 @@ export const getPendingText = function ({
 };
 
 // The texts of a tracked step are saved with the preview of the form. A Retry
-// can quote again, so a swap step builds them again from what it received.
+// can quote again, so a swap or bridge step builds them again from what it
+// received.
 export const getReceivedTexts = function ({
   entry,
   receipt,
@@ -138,6 +167,9 @@ export const getReceivedTexts = function ({
   }
   if (isEntryOf(entry, "gateway.redeem") && stepId === "redeem") {
     return getRedeemTexts({ entry, receipt });
+  }
+  if (isEntryOf(entry, "bridge.send") && stepId === "send") {
+    return getBridgeTexts({ entry, receipt });
   }
   if (isEntryOf(entry, "earn.claim-all") && stepId === "claim") {
     const visitNumber = findReceiptVisitNumber({
