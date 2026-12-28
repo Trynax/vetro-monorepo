@@ -2,6 +2,7 @@ import { BridgeSubmitDrawer } from "components/bridgeForm/bridgeSubmitDrawer";
 import type { BridgeSendEntry } from "flows/meta";
 import {
   getBridgeFlowStatus,
+  getBridgeOutput,
   getCurrentStepId,
   getPrepareError,
   showApproveStep,
@@ -25,7 +26,7 @@ export function BridgeSendFlowDrawer({ entry }: Props) {
   const { t } = useTranslation();
   const { failureDescription, notice, onClose, onRetry, snapshot } =
     useFlowDrawer(entry);
-  const { input, results } = snapshot;
+  const { input } = snapshot;
   const { fromToken, toToken } = meta;
   const currentStepId = getCurrentStepId(snapshot);
   const sendsTx =
@@ -45,7 +46,7 @@ export function BridgeSendFlowDrawer({ entry }: Props) {
   });
   const networkFee = useBridgeNetworkFee(feeParams);
   const total = useTotalBridgeSendFees(feeParams);
-  const received = (results.send ?? results.approve)?.preview;
+  const received = getBridgeOutput(snapshot);
 
   return (
     <BridgeSubmitDrawer

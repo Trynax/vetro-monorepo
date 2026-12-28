@@ -1,8 +1,10 @@
+import { oftAbi } from "@vetro-protocol/bridge";
 import type { FlowSnapshot, TxStepState, Visit } from "@vetro-protocol/tx-flow";
 import {
   encodeAbiParameters,
   encodeEventTopics,
   erc20Abi,
+  padHex,
   type Transaction,
   type TransactionReceipt,
 } from "viem";
@@ -10,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   getBridgeFlowStatus,
+  getBridgeOutput,
   getClaimFlowStatus,
   getClaimVaultStatuses,
   getDepositFlowStatus,
@@ -820,6 +823,61 @@ describe("the output of a flow", function () {
     expect(
       getRedeemOutput(redeemSnapshot({ preview: undefined, snapshot })),
     ).toBeUndefined();
+  });
+});
+
+describe("getBridgeOutput", function () {
+  const account = "0x0000000000000000000000000000000000000003";
+  const oft = "0x0000000000000000000000000000000000000004";
+
+  const oftSentLog = {
+    address: oft,
+    data: encodeAbiParameters(
+      [{ type: "uint32" }, { type: "uint256" }, { type: "uint256" }],
+      [30329, 1_600n, 1_520n],
+    ),
+    topics: encodeEventTopics({
+      abi: oftAbi,
+      args: { fromAddress: account, guid: padHex("0x1", { size: 32 }) },
+      eventName: "OFTSent",
+    }),
+  } as unknown as TransactionReceipt["logs"][number];
+
+  const bridgeSnapshot = (snapshot: FlowSnapshot, results: object) =>
+    ({
+      ...snapshot,
+      account,
+      input: { address: oft },
+      results,
+    }) as unknown as Parameters<typeof getBridgeOutput>[0];
+
+  it("shows the received amount of the receipt over the quote", function () {
+    const snapshot = create([["send", "succeeded"]], "succeeded");
+    snapshot.path.at(-1)!.state = {
+      hash,
+      receipt: { ...receipt, logs: [oftSentLog] },
+      status: "succeeded",
+    };
+    expect(
+      getBridgeOutput(bridgeSnapshot(snapshot, { send: { preview: 1_500n } })),
+    ).toBe(1_520n);
+  });
+
+  it.each([
+    [
+      "the quote of the send",
+      { approve: { preview: 1_400n }, send: { preview: 1_500n } },
+      1_500n,
+    ],
+    [
+      "the quote of the approval before the send has one",
+      { approve: { preview: 1_400n } },
+      1_400n,
+    ],
+    ["nothing before a retry quotes again", { send: {} }, undefined],
+  ])("shows %s while the send is pending", function (_, results, expected) {
+    const snapshot = create([["send", "pending"]]);
+    expect(getBridgeOutput(bridgeSnapshot(snapshot, results))).toBe(expected);
   });
 });
 
