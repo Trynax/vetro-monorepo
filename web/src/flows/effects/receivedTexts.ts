@@ -4,7 +4,6 @@ import {
   getStakeActivityText,
   getSwapActivity,
 } from "components/swapForm/swapActivity";
-import { findOftSent } from "flows/bridgeSend";
 import { type EarnClaimVault, type FlowEntry, isEntryOf } from "flows/meta";
 import {
   findReceiptVisitNumber,
@@ -13,7 +12,7 @@ import {
 } from "flows/status";
 import i18next from "i18next";
 import type { TokenWithGateway } from "types";
-import { getReceivedAmount } from "utils/receipt";
+import { findOftSent, getReceivedAmount } from "utils/receipt";
 import { formatAmount } from "utils/token";
 import { type Address, formatUnits, type TransactionReceipt } from "viem";
 

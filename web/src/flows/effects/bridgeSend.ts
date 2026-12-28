@@ -1,8 +1,8 @@
 import { allowanceQueryKey } from "@hemilabs/react-hooks/useAllowance";
 import { tokenBalanceQueryKey } from "@hemilabs/react-hooks/useTokenBalance";
-import { findOftSent } from "flows/bridgeSend";
 import type { BridgeSendEntry } from "flows/meta";
 import { previewBridgeQueryKey } from "hooks/usePreviewBridge";
+import { findOftSent } from "utils/receipt";
 
 import { addToBalance, type FlowListenerParams, onFlowSettled } from "./shared";
 

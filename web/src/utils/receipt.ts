@@ -1,3 +1,4 @@
+import { oftAbi } from "@vetro-protocol/bridge";
 import {
   type Address,
   erc20Abi,
@@ -32,3 +33,18 @@ export function getReceivedAmount({
       isAddressEqual(log.address, token),
   )?.args.value;
 }
+
+export const findOftSent = ({
+  account,
+  address,
+  logs,
+}: {
+  account: Address;
+  address: Address;
+  logs: Log[];
+}) =>
+  parseEventLogs({ abi: oftAbi, eventName: "OFTSent", logs }).find(
+    (log) =>
+      isAddressEqual(log.address, address) &&
+      isAddressEqual(log.args.fromAddress, account),
+  );

@@ -1,4 +1,3 @@
-import { oftAbi } from "@vetro-protocol/bridge";
 import {
   approvalRequired,
   checkSend,
@@ -11,14 +10,7 @@ import {
 } from "@vetro-protocol/bridge/actions";
 import { defineFlow, type StepContext } from "@vetro-protocol/tx-flow";
 import { config } from "providers/web3Provider";
-import {
-  type Address,
-  type Client,
-  erc20Abi,
-  isAddressEqual,
-  type Log,
-  parseEventLogs,
-} from "viem";
+import { type Address, type Client, erc20Abi } from "viem";
 import {
   estimateContractGas,
   estimateFeesPerGas,
@@ -225,21 +217,6 @@ const quoteAndCheckSend = async function (ctx: Ctx) {
   await ensureWalletChain(ctx);
   return { fee, minAmount, preview };
 };
-
-export const findOftSent = ({
-  account,
-  address,
-  logs,
-}: {
-  account: Address;
-  address: Address;
-  logs: Log[];
-}) =>
-  parseEventLogs({ abi: oftAbi, eventName: "OFTSent", logs }).find(
-    (log) =>
-      isAddressEqual(log.address, address) &&
-      isAddressEqual(log.args.fromAddress, account),
-  );
 
 const validate = (input: BridgeSendInput) =>
   validateSend(input) ??

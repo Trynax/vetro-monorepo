@@ -25,7 +25,6 @@ vi.mock("../../src/stores/activityStore", () => ({
   updateActivity: vi.fn(),
 }));
 vi.mock("../../src/utils/date", () => ({ unixNowTimestamp: () => 1234 }));
-vi.mock("providers/web3Provider", () => ({ config: {} }));
 vi.mock("i18next", () => ({
   default: {
     t: (key: string, params: object) => `${key} ${JSON.stringify(params)}`,
