@@ -118,44 +118,46 @@ export function BridgeSubmitDrawer({
   return (
     <Drawer onClose={onClose} title={t("pages.bridge.progress.title")}>
       <div className="flex h-full flex-col">
-        <TokenInteractionList>
-          <TokenInteraction
-            amount={fromAmount}
-            detail={t("pages.bridge.form.from-chain", {
-              chain: fromChain.name,
-            })}
-            label={t("pages.bridge.form.you-are-sending")}
-            logo={<TokenChainLogo size="large" token={fromToken} />}
-            token={fromToken}
-          />
-
-          <TokenInteraction
-            amount={toAmount}
-            detail={t("pages.bridge.form.on-chain", { chain: toChain.name })}
-            label={t("pages.bridge.form.you-will-receive")}
-            logo={<TokenChainLogo size="large" token={toToken} />}
-            token={toToken}
-          />
-        </TokenInteractionList>
-
-        {fees && (
-          <DrawerFeesContainer>
-            <BridgeFees {...fees} nativeToken={getNativeToken(fromChain)} />
-          </DrawerFeesContainer>
-        )}
-
-        <div className="flex-1" />
-
-        <div className="flex flex-col gap-2 px-6 pb-6">
-          <p className="text-caption text-gray-500">
-            {t("pages.bridge.progress.bridge-progress")}
-          </p>
-          <div className="border-t border-gray-200">
-            <VerticalStepper
-              steps={withFailureDescription(steps, failureDescription)}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <TokenInteractionList>
+            <TokenInteraction
+              amount={fromAmount}
+              detail={t("pages.bridge.form.from-chain", {
+                chain: fromChain.name,
+              })}
+              label={t("pages.bridge.form.you-are-sending")}
+              logo={<TokenChainLogo size="large" token={fromToken} />}
+              token={fromToken}
             />
+
+            <TokenInteraction
+              amount={toAmount}
+              detail={t("pages.bridge.form.on-chain", { chain: toChain.name })}
+              label={t("pages.bridge.form.you-will-receive")}
+              logo={<TokenChainLogo size="large" token={toToken} />}
+              token={toToken}
+            />
+          </TokenInteractionList>
+
+          {fees && (
+            <DrawerFeesContainer>
+              <BridgeFees {...fees} nativeToken={getNativeToken(fromChain)} />
+            </DrawerFeesContainer>
+          )}
+
+          <div className="flex-1" />
+
+          <div className="flex flex-col gap-2 px-6 pb-6">
+            <p className="text-caption text-gray-500">
+              {t("pages.bridge.progress.bridge-progress")}
+            </p>
+            <div className="border-t border-gray-200">
+              <VerticalStepper
+                steps={withFailureDescription(steps, failureDescription)}
+              />
+            </div>
+            {notice}
           </div>
-          {notice}
         </div>
 
         <DrawerRetryFooter onRetry={onRetry} />
