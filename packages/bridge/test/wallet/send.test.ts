@@ -83,6 +83,13 @@ describe("checkSend", function () {
     expect(quoteOft).not.toHaveBeenCalled();
   });
 
+  it("returns the reason when the client has no chain", async function () {
+    await expect(
+      checkSend({ account } as unknown as Client, params),
+    ).resolves.toBe("Chain is not defined on client");
+    expect(quoteOft).not.toHaveBeenCalled();
+  });
+
   it("returns the reason when the destination chain is the chain of the client", async function () {
     await expect(
       checkSend(client, { ...params, destinationChainId: bsc.id }),

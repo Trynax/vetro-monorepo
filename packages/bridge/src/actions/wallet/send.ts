@@ -60,7 +60,10 @@ export async function checkSend(client: Client, params: SendCheckParams) {
   if (reason) {
     return reason;
   }
-  if (client.chain?.id === params.destinationChainId) {
+  if (!client.chain) {
+    return "Chain is not defined on client";
+  }
+  if (client.chain.id === params.destinationChainId) {
     return sameChainReason;
   }
   const { amountReceived } = await quoteOft(client, {

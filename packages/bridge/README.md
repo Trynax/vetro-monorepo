@@ -120,7 +120,7 @@ The same actions are also available via `.extend()` factories (`bridgePublicActi
   - `token(client, { oftAddress })` — the underlying ERC20 of an OFTAdapter.
 - Wallet action (write), exported from `/actions`: `send(client, { address, amount, destinationChainId, fee, minAmount, recipient })` — returns the hash. `address` is the OFT or the OFTAdapter. Throws when the params are not valid; a LayerZero token fee is not supported.
 - `validateSend(params)` — the reason the params of `send` (without `fee`) are not valid, or `undefined`.
-- `checkSend(client, params)` — the reason the send cannot go (invalid params, same source and destination chain, received amount below `minAmount`), or `undefined`.
+- `checkSend(client, params)` — the reason the send cannot go (invalid params, no chain on the client, same source and destination chain, received amount below `minAmount`), or `undefined`.
 - `encodeSend({ amount, destinationChainId, fee, minAmount, recipient, refundAddress })` — the calldata of `send`.
 - `bridgePublicActions()` / `bridgeWalletActions()` — viem extension factories for the same actions.
 - `oftAbi` — the ABI subset the package uses.
