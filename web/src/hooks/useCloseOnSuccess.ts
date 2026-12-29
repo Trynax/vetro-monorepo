@@ -25,14 +25,22 @@ export const useCloseOnSuccess = function ({
   const paused = focused || hovered;
 
   useEffect(
-    function syncFocusOnSuccess() {
-      // Removing the focused element, such as Retry, does not reach onBlur,
-      // which would keep the drawer open forever.
-      if (success && !ref.current?.querySelector(":focus-visible")) {
-        setFocused(false);
+    function clearFocusOnRemoval() {
+      const drawer = ref.current;
+      if (!focused || !drawer) {
+        return undefined;
       }
+      // React does not call onBlur when the focused element is removed, which
+      // would keep the drawer open forever.
+      const observer = new MutationObserver(function () {
+        if (!drawer.contains(document.activeElement)) {
+          setFocused(false);
+        }
+      });
+      observer.observe(drawer, { childList: true, subtree: true });
+      return () => observer.disconnect();
     },
-    [ref, success],
+    [focused, ref],
   );
 
   useEffect(

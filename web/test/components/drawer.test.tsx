@@ -266,11 +266,10 @@ describe("Drawer close on success", function () {
     expect(drawer.element()).toHaveAttribute("data-state", "closed");
   });
 
-  it("closes when the focused element is removed before the success", async function () {
-    const { drawer, onClose, retry, screen, succeed } =
-      await renderSuccessDrawer();
+  it("closes when the focused element is removed after the success", async function () {
+    const { drawer, retry, succeed } = await renderSuccessDrawer();
     await tabTo(retry.element());
-    await screen.rerender(<SuccessTree onClose={onClose} showRetry={false} />);
+    await succeed();
 
     await succeed({ showRetry: false });
     advance(3_000);
