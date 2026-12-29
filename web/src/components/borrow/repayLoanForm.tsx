@@ -367,7 +367,11 @@ export function RepayLoanForm({ market, onSuccess }: Props) {
 
   return (
     <div className="flex flex-1 flex-col overflow-y-auto">
-      <form className="flex flex-col bg-white" onSubmit={handleSubmit}>
+      <form
+        className="flex flex-col bg-white"
+        inert={isActive}
+        onSubmit={handleSubmit}
+      >
         <div className="flex flex-col gap-1 border-t border-gray-200 p-6">
           <TokenInput
             balance={
