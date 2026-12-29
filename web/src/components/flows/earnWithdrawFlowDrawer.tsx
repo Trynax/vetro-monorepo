@@ -8,7 +8,6 @@ import {
   getPrepareError,
   getWithdrawStep,
 } from "flows/status";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import { useFlowCommand } from "hooks/useFlowCommand";
 import { useNowTickingPast } from "hooks/useNowTickingPast";
 import {
@@ -94,14 +93,10 @@ export function EarnWithdrawFlowDrawer({ entry }: Props) {
     stakingVaultAddress: input.address,
   });
 
-  useCloseOnSuccess({
-    onClose,
-    success: withdrawStep === "completed" || (isWaiting && !openedAtGate),
-  });
-
   return (
     <Drawer
       onClose={onClose}
+      success={withdrawStep === "completed" || (isWaiting && !openedAtGate)}
       title={t("pages.earn.stake.withdraw-in-progress")}
     >
       <Suspense fallback={<DrawerLoader />}>

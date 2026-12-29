@@ -2,7 +2,6 @@ import { Drawer } from "components/base/drawer";
 import { DrawerLoader } from "components/base/drawer/drawerLoader";
 import type { EarnDepositEntry } from "flows/meta";
 import { getStakeDisplay, getStakeStep } from "flows/status";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import { useTotalDepositFees } from "pages/earn/hooks/useTotalDepositFees";
 import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
@@ -33,10 +32,12 @@ export function EarnDepositFlowDrawer({ entry }: Props) {
     token: meta.peggedToken,
   });
 
-  useCloseOnSuccess({ onClose, success: depositStep === "completed" });
-
   return (
-    <Drawer onClose={onClose} title={t("pages.earn.stake.deposit-in-progress")}>
+    <Drawer
+      onClose={onClose}
+      success={depositStep === "completed"}
+      title={t("pages.earn.stake.deposit-in-progress")}
+    >
       <Suspense fallback={<DrawerLoader />}>
         <StakeDepositProgressDrawer
           {...getStakeDisplay(snapshot, meta)}

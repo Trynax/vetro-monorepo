@@ -1,7 +1,6 @@
 import { Drawer } from "components/base/drawer";
 import { DrawerLoader } from "components/base/drawer/drawerLoader";
 import { type Step, stepStatus } from "components/base/verticalStepper";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import { type ComponentProps, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { lazyWithReload } from "utils/lazyWithReload";
@@ -29,7 +28,6 @@ type Props = {
 export function ClaimRedeemDrawer({ onClose, ...props }: Props) {
   const { flowStatus, onSubmit } = props;
   const { t } = useTranslation();
-  useCloseOnSuccess({ onClose, success: flowStatus === "redeemed" });
 
   const isError = flowStatus === "redeem-error";
 
@@ -44,6 +42,7 @@ export function ClaimRedeemDrawer({ onClose, ...props }: Props) {
   return (
     <Drawer
       onClose={onClose}
+      success={flowStatus === "redeemed"}
       title={t("pages.swap.redeem-queue.drawer-title", {
         symbol: props.fromToken.symbol,
       })}

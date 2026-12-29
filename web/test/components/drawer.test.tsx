@@ -1,11 +1,12 @@
-import { type ReactNode, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { type ReactNode, act, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Drawer } from "../../src/components/base/drawer";
 import { Modal } from "../../src/components/base/modal";
 
+import { moveMouseAway } from "./mouse";
 import { endTransition, waitForClosed, waitForOpen } from "./transitions";
 
 type DrawerTreeProps = {
@@ -174,5 +175,116 @@ describe("Drawer", function () {
     await waitForClosed(drawer);
     endTransition(drawer.element());
     expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
+type SuccessTreeProps = {
+  onClose: VoidFunction;
+  showRetry?: boolean;
+  success?: boolean;
+};
+
+const SuccessTree = ({
+  onClose,
+  showRetry = true,
+  success = false,
+}: SuccessTreeProps) => (
+  <>
+    <Drawer onClose={onClose} success={success} title="Settings">
+      {showRetry && <button type="button">Retry</button>}
+    </Drawer>
+    <button style={{ bottom: 0, position: "fixed", right: 0 }} type="button">
+      Outside
+    </button>
+  </>
+);
+
+const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+async function tabTo(element: Element) {
+  for (let i = 0; i < 5 && document.activeElement !== element; i++) {
+    await userEvent.tab();
+  }
+  expect(document.activeElement).toBe(element);
+}
+
+async function renderSuccessDrawer() {
+  const onClose = vi.fn();
+  const { drawer, screen } = await renderDrawer(
+    <SuccessTree onClose={onClose} />,
+  );
+  return {
+    drawer,
+    onClose,
+    outside: screen.getByRole("button", { name: "Outside" }),
+    retry: screen.getByRole("button", { name: "Retry" }),
+    screen,
+    succeed: (props: { showRetry?: boolean } = {}) =>
+      screen.rerender(<SuccessTree onClose={onClose} success {...props} />),
+  };
+}
+
+describe("Drawer close on success", function () {
+  beforeEach(async function () {
+    await moveMouseAway();
+    vi.useFakeTimers({ toFake: ["Date", "clearTimeout", "setTimeout"] });
+  });
+
+  afterEach(function () {
+    vi.useRealTimers();
+  });
+
+  it("pauses while the pointer is on the drawer, then continues with the remaining time", async function () {
+    const { drawer, outside, succeed } = await renderSuccessDrawer();
+    await succeed();
+    advance(2_000);
+
+    await drawer.getByRole("heading", { name: "Settings" }).hover();
+    advance(10_000);
+    expect(drawer.element()).toHaveAttribute("data-state", "open");
+
+    await outside.hover();
+    advance(999);
+    expect(drawer.element()).toHaveAttribute("data-state", "open");
+    advance(1);
+    expect(drawer.element()).toHaveAttribute("data-state", "closed");
+  });
+
+  it("pauses while the drawer has keyboard focus, then continues with the remaining time", async function () {
+    const { drawer, outside, retry, succeed } = await renderSuccessDrawer();
+    await succeed();
+    advance(2_000);
+
+    await tabTo(retry.element());
+    advance(10_000);
+    expect(drawer.element()).toHaveAttribute("data-state", "open");
+
+    act(() => (outside.element() as HTMLElement).focus());
+    advance(999);
+    expect(drawer.element()).toHaveAttribute("data-state", "open");
+    advance(1);
+    expect(drawer.element()).toHaveAttribute("data-state", "closed");
+  });
+
+  it("closes when the focused element is removed before the success", async function () {
+    const { drawer, onClose, retry, screen, succeed } =
+      await renderSuccessDrawer();
+    await tabTo(retry.element());
+    await screen.rerender(<SuccessTree onClose={onClose} showRetry={false} />);
+
+    await succeed({ showRetry: false });
+    advance(3_000);
+    expect(drawer.element()).toHaveAttribute("data-state", "closed");
+  });
+
+  it("does not pause for the focus that a mouse click leaves", async function () {
+    const { drawer, outside, retry, succeed } = await renderSuccessDrawer();
+    await succeed();
+    await retry.click();
+    await outside.hover();
+    expect(document.activeElement).toBe(retry.element());
+
+    advance(3_000);
+    expect(drawer.element()).toHaveAttribute("data-state", "closed");
   });
 });

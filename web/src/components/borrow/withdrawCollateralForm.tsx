@@ -29,7 +29,6 @@ import { useWithdrawCollateralReview } from "hooks/borrow/useWithdrawCollateralR
 import { useActivityTracking } from "hooks/useActivityTracking";
 import { useAmount } from "hooks/useAmount";
 import { useAnimatedVisibility } from "hooks/useAnimatedVisibility";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import { mainnet } from "networks/mainnet";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -176,11 +175,10 @@ function StepperOverlay({
 
 type Props = {
   market: MarketData;
-  onClose: VoidFunction;
   onSuccess: (toast: ToastContent) => void;
 };
 
-export function WithdrawCollateralForm({ market, onClose, onSuccess }: Props) {
+export function WithdrawCollateralForm({ market, onSuccess }: Props) {
   const { t } = useTranslation();
 
   const [collateralInput, onCollateralChange] = useAmount();
@@ -190,11 +188,6 @@ export function WithdrawCollateralForm({ market, onClose, onSuccess }: Props) {
   const isActive = flowStatus !== "idle";
   const isError = flowStatus === "withdraw-error";
   const { show: showStepper } = useAnimatedVisibility(isActive);
-
-  useCloseOnSuccess({
-    onClose,
-    success: flowStatus === "withdrawn",
-  });
 
   const { collateralToken, loanToken, marketId } = market;
 

@@ -1,4 +1,5 @@
 import { CloseIcon } from "components/icons/closeIcon";
+import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import { useOverlay } from "hooks/useOverlay";
 import { type ReactNode, useEffect, useId } from "react";
 import { createPortal } from "react-dom";
@@ -8,6 +9,7 @@ type Props = {
   children: ReactNode;
   onClose: VoidFunction;
   requestClose?: boolean;
+  success?: boolean;
 } & (
   { ariaLabel: string; title?: never } | { ariaLabel?: never; title: string }
 );
@@ -17,10 +19,16 @@ export function Drawer({
   children,
   onClose,
   requestClose,
+  success = false,
   title,
 }: Props) {
   const { handleClose, handleTransitionEnd, isOpen, ref } =
     useOverlay<HTMLDivElement>(onClose);
+  const pauseHandlers = useCloseOnSuccess({
+    onClose: handleClose,
+    ref,
+    success,
+  });
   const { t } = useTranslation();
   const titleId = useId();
 
@@ -47,6 +55,7 @@ export function Drawer({
         onTransitionEnd={handleTransitionEnd}
         ref={ref}
         role="dialog"
+        {...pauseHandlers}
       >
         <div
           className={`flex px-6 ${title ? "items-start gap-4 py-8" : "justify-end pt-6"}`}

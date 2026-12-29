@@ -5,14 +5,13 @@ import { Toast } from "components/base/toast";
 import type { TransactionStep } from "components/earn/transactionProgressDrawer";
 import { GeoRestrictedButton } from "components/geoRestrictedButton";
 import { useActivityTracking } from "hooks/useActivityTracking";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import {
   type ClaimExitEmitter,
   useClaimExit,
 } from "pages/earn/hooks/targetYieldPool/useClaimExit";
 import { useClaimExitFees } from "pages/earn/hooks/targetYieldPool/useClaimExitFees";
 import { useRedeemRequest } from "pages/earn/hooks/targetYieldPool/useRedeemRequest";
-import { Suspense, useCallback, useState } from "react";
+import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { lazyWithReload } from "utils/lazyWithReload";
 import { formatAmount } from "utils/token";
@@ -37,7 +36,6 @@ export const ClaimExit = function ({
   const { data } = useRedeemRequest(stakingVaultAddress);
   const canClaim = !!data?.canClaim;
   const [claimStep, setClaimStep] = useState<TransactionStep>("idle");
-  const [requestCloseDrawer, setRequestCloseDrawer] = useState(false);
   const [showToast, setShowToast] = useState(false);
   const [submitted, setSubmitted] = useState<{
     assets: bigint;
@@ -95,13 +93,6 @@ export const ClaimExit = function ({
     stakingVaultAddress,
   });
 
-  const startCloseDrawer = useCallback(() => setRequestCloseDrawer(true), []);
-
-  useCloseOnSuccess({
-    onClose: startCloseDrawer,
-    success: submitted !== null && claimStep === "completed",
-  });
-
   const claim = function () {
     setClaimStep("idle");
     claimExitMutation.mutate(undefined, { onError: handleFailed });
@@ -116,7 +107,6 @@ export const ClaimExit = function ({
   };
 
   const handleCloseDrawer = function () {
-    setRequestCloseDrawer(false);
     setSubmitted(null);
   };
 
@@ -134,7 +124,7 @@ export const ClaimExit = function ({
       {submitted ? (
         <Drawer
           onClose={handleCloseDrawer}
-          requestClose={requestCloseDrawer}
+          success={claimStep === "completed"}
           title={t("pages.earn.fixed-term.claim-exit-in-progress")}
         >
           <Suspense fallback={<DrawerLoader />}>

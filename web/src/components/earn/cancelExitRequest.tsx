@@ -5,14 +5,13 @@ import { Toast } from "components/base/toast";
 import type { TransactionStep } from "components/earn/transactionProgressDrawer";
 import { GeoRestrictedButton } from "components/geoRestrictedButton";
 import { useActivityTracking } from "hooks/useActivityTracking";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import {
   type CancelExitRequestEmitter,
   useCancelExitRequest,
 } from "pages/earn/hooks/targetYieldPool/useCancelExitRequest";
 import { useCancelExitRequestFees } from "pages/earn/hooks/targetYieldPool/useCancelExitRequestFees";
 import { useRedeemRequest } from "pages/earn/hooks/targetYieldPool/useRedeemRequest";
-import { Suspense, useCallback, useState } from "react";
+import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { lazyWithReload } from "utils/lazyWithReload";
 import { formatAmount } from "utils/token";
@@ -40,7 +39,6 @@ export const CancelExitRequest = function ({
   const shares = data?.shares ?? 0n;
   const canCancel = !!data?.canCancel;
   const [cancelStep, setCancelStep] = useState<TransactionStep>("idle");
-  const [requestCloseDrawer, setRequestCloseDrawer] = useState(false);
   const [showToast, setShowToast] = useState(false);
   const [submitted, setSubmitted] = useState<{
     assets: bigint;
@@ -96,13 +94,6 @@ export const CancelExitRequest = function ({
     stakingVaultAddress,
   });
 
-  const startCloseDrawer = useCallback(() => setRequestCloseDrawer(true), []);
-
-  useCloseOnSuccess({
-    onClose: startCloseDrawer,
-    success: submitted !== null && cancelStep === "completed",
-  });
-
   const cancel = function () {
     setCancelStep("idle");
     cancelExitRequestMutation.mutate(undefined, { onError: handleFailed });
@@ -117,7 +108,6 @@ export const CancelExitRequest = function ({
   };
 
   const handleCloseDrawer = function () {
-    setRequestCloseDrawer(false);
     setSubmitted(null);
   };
 
@@ -134,7 +124,7 @@ export const CancelExitRequest = function ({
       {submitted ? (
         <Drawer
           onClose={handleCloseDrawer}
-          requestClose={requestCloseDrawer}
+          success={cancelStep === "completed"}
           title={t("pages.earn.fixed-term.cancel-exit-in-progress")}
         >
           <Suspense fallback={<DrawerLoader />}>

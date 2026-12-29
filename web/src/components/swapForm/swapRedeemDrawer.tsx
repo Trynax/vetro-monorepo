@@ -1,7 +1,6 @@
 import { Drawer } from "components/base/drawer";
 import { DrawerLoader } from "components/base/drawer/drawerLoader";
 import { type Step, stepStatus } from "components/base/verticalStepper";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import { type ComponentProps, type ReactNode, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import type { TokenWithGateway } from "types";
@@ -80,7 +79,6 @@ export function SwapRedeemDrawer({
   ...props
 }: Props) {
   const { t } = useTranslation();
-  useCloseOnSuccess({ onClose, success: flowStatus === "redeemed" });
 
   const isError =
     flowStatus === "approve-error" || flowStatus === "redeem-error";
@@ -102,7 +100,11 @@ export function SwapRedeemDrawer({
   }
 
   return (
-    <Drawer onClose={onClose} title={t("pages.swap.progress.title")}>
+    <Drawer
+      onClose={onClose}
+      success={flowStatus === "redeemed"}
+      title={t("pages.swap.progress.title")}
+    >
       <Suspense fallback={<DrawerLoader />}>
         <SwapProgressDrawer
           {...props}

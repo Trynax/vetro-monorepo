@@ -1,7 +1,6 @@
 import { Drawer } from "components/base/drawer";
 import { DrawerLoader } from "components/base/drawer/drawerLoader";
 import { type Step, stepStatus } from "components/base/verticalStepper";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import type { DepositStep } from "pages/earn/components/earnForm/stakeFormReducer";
 import { type ComponentProps, type ReactNode, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -104,11 +103,6 @@ export function SwapDepositDrawer({
   const { t } = useTranslation();
   const drawerNetworkFee = useFirstLoaded(networkFee);
   const drawerTotalFees = useFirstLoaded(totalFees);
-  useCloseOnSuccess({
-    onClose,
-    success:
-      flowStatus === "deposited" && (!stake || stake.step === "completed"),
-  });
 
   const isMintError =
     flowStatus === "approve-error" || flowStatus === "deposit-error";
@@ -160,7 +154,13 @@ export function SwapDepositDrawer({
   }
 
   return (
-    <Drawer onClose={onClose} title={t("pages.swap.progress.title")}>
+    <Drawer
+      onClose={onClose}
+      success={
+        flowStatus === "deposited" && (!stake || stake.step === "completed")
+      }
+      title={t("pages.swap.progress.title")}
+    >
       <Suspense fallback={<DrawerLoader />}>
         <SwapProgressDrawer
           {...props}

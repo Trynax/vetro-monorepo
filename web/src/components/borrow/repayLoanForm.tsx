@@ -32,7 +32,6 @@ import { useRepayReview } from "hooks/borrow/useRepayReview";
 import { useActivityTracking } from "hooks/useActivityTracking";
 import { useAmount } from "hooks/useAmount";
 import { useAnimatedVisibility } from "hooks/useAnimatedVisibility";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import { mainnet } from "networks/mainnet";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -203,11 +202,10 @@ function StepperOverlay({
 
 type Props = {
   market: MarketData;
-  onClose: VoidFunction;
   onSuccess: (toast: ToastContent) => void;
 };
 
-export function RepayLoanForm({ market, onClose, onSuccess }: Props) {
+export function RepayLoanForm({ market, onSuccess }: Props) {
   const { t } = useTranslation();
 
   const [repayInput, onRepayChange] = useAmount();
@@ -218,11 +216,6 @@ export function RepayLoanForm({ market, onClose, onSuccess }: Props) {
   const isError =
     flowStatus === "approve-error" || flowStatus === "repay-error";
   const { show: showStepper } = useAnimatedVisibility(isActive);
-
-  useCloseOnSuccess({
-    onClose,
-    success: flowStatus === "repaid",
-  });
 
   const { collateralToken, loanToken, marketId } = market;
 
