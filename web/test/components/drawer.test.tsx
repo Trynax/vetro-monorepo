@@ -9,6 +9,14 @@ import { Modal } from "../../src/components/base/modal";
 import { moveMouseAway } from "./mouse";
 import { endTransition, waitForClosed, waitForOpen } from "./transitions";
 
+const walletModal = vi.hoisted(() => ({ isOpen: false }));
+
+vi.mock("@rainbow-me/rainbowkit", () => ({
+  useAccountModal: () => ({ accountModalOpen: walletModal.isOpen }),
+  useChainModal: () => ({ chainModalOpen: false }),
+  useConnectModal: () => ({ connectModalOpen: false }),
+}));
+
 type DrawerTreeProps = {
   onClose: VoidFunction;
   requestClose?: boolean;
@@ -231,6 +239,7 @@ describe("Drawer close on success", function () {
   });
 
   afterEach(function () {
+    walletModal.isOpen = false;
     vi.useRealTimers();
   });
 
@@ -272,6 +281,15 @@ describe("Drawer close on success", function () {
     await succeed();
 
     await succeed({ showRetry: false });
+    advance(3_000);
+    expect(drawer.element()).toHaveAttribute("data-state", "closed");
+  });
+
+  it("closes while a wallet modal is open", async function () {
+    walletModal.isOpen = true;
+    const { drawer, succeed } = await renderSuccessDrawer();
+
+    await succeed();
     advance(3_000);
     expect(drawer.element()).toHaveAttribute("data-state", "closed");
   });

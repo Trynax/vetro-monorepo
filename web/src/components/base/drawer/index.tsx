@@ -22,10 +22,10 @@ export function Drawer({
   success = false,
   title,
 }: Props) {
-  const { handleClose, handleTransitionEnd, isOpen, ref } =
+  const { close, handleClose, handleTransitionEnd, isOpen, ref } =
     useOverlay<HTMLDivElement>(onClose);
   const pauseHandlers = useCloseOnSuccess({
-    onClose: handleClose,
+    onClose: close,
     ref,
     success,
   });
