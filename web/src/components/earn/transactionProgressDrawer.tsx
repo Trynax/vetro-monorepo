@@ -38,26 +38,28 @@ export const TransactionProgressDrawer = ({
   transactionStep,
 }: Props) => (
   <div className="flex h-full flex-col">
-    <TokenInteractionList>{children}</TokenInteractionList>
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <TokenInteractionList>{children}</TokenInteractionList>
 
-    <DrawerFeesContainer>
-      <NetworkFees networkFee={networkFee} />
-    </DrawerFeesContainer>
+      <DrawerFeesContainer>
+        <NetworkFees networkFee={networkFee} />
+      </DrawerFeesContainer>
 
-    <div className="flex-1" />
+      <div className="flex-1" />
 
-    <div className="flex flex-col gap-2 px-6 pb-6">
-      <p className="text-caption text-gray-500">{progressLabel}</p>
-      <div className="border-t border-gray-200">
-        <VerticalStepper
-          steps={[
-            {
-              description: stepDescription,
-              status: stepStatuses[transactionStep],
-              title: stepTitle,
-            },
-          ]}
-        />
+      <div className="flex flex-col gap-2 px-6 pb-6">
+        <p className="text-caption text-gray-500">{progressLabel}</p>
+        <div className="border-t border-gray-200">
+          <VerticalStepper
+            steps={[
+              {
+                description: stepDescription,
+                status: stepStatuses[transactionStep],
+                title: stepTitle,
+              },
+            ]}
+          />
+        </div>
       </div>
     </div>
 

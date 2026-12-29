@@ -205,31 +205,33 @@ export function WithdrawAllProgressDrawer({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="divide-y divide-gray-200 border-y border-gray-200">
-        {vaults.map((vault) => (
-          <VaultRow
-            amount={vault.amount}
-            key={vault.stakingVaultAddress}
-            stakingVaultAddress={vault.stakingVaultAddress}
-            status={statuses[vault.stakingVaultAddress]}
-          />
-        ))}
-      </div>
-
-      <div className="flex-1" />
-
-      <div className="flex flex-col gap-2 px-6 pb-6">
-        <p className="text-caption text-gray-500">
-          {t("pages.earn.exit-tickets.withdraw-all-progress.progress-label")}
-        </p>
-        <div className="border-t border-gray-200">
-          <VaultStepper
-            failureDescription={failureDescription}
-            statuses={statuses}
-            vaults={vaults}
-          />
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div className="divide-y divide-gray-200 border-y border-gray-200">
+          {vaults.map((vault) => (
+            <VaultRow
+              amount={vault.amount}
+              key={vault.stakingVaultAddress}
+              stakingVaultAddress={vault.stakingVaultAddress}
+              status={statuses[vault.stakingVaultAddress]}
+            />
+          ))}
         </div>
-        {notice}
+
+        <div className="flex-1" />
+
+        <div className="flex flex-col gap-2 px-6 pb-6">
+          <p className="text-caption text-gray-500">
+            {t("pages.earn.exit-tickets.withdraw-all-progress.progress-label")}
+          </p>
+          <div className="border-t border-gray-200">
+            <VaultStepper
+              failureDescription={failureDescription}
+              statuses={statuses}
+              vaults={vaults}
+            />
+          </div>
+          {notice}
+        </div>
       </div>
 
       <DrawerRetryFooter onRetry={onRetry} />

@@ -310,45 +310,47 @@ export function StakeWithdrawProgressDrawer({
 
   return (
     <div className="flex h-full flex-col">
-      <TokenInteractionList>
-        {canInstantWithdraw && shareToken ? (
-          <InstantWithdrawSummary
-            amount={amount}
-            assets={assets}
-            peggedToken={peggedToken}
-            shareToken={shareToken}
-            stakingVaultAddress={stakingVaultAddress}
-          />
-        ) : (
-          <QueuedWithdrawSummary
-            amount={amount}
-            assets={assets}
-            canClaim={canClaim}
-            cooldownDays={cooldownDays}
-            peggedToken={peggedToken}
-            withdrawStep={withdrawStep}
-          />
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <TokenInteractionList>
+          {canInstantWithdraw && shareToken ? (
+            <InstantWithdrawSummary
+              amount={amount}
+              assets={assets}
+              peggedToken={peggedToken}
+              shareToken={shareToken}
+              stakingVaultAddress={stakingVaultAddress}
+            />
+          ) : (
+            <QueuedWithdrawSummary
+              amount={amount}
+              assets={assets}
+              canClaim={canClaim}
+              cooldownDays={cooldownDays}
+              peggedToken={peggedToken}
+              withdrawStep={withdrawStep}
+            />
+          )}
+        </TokenInteractionList>
+
+        {networkFee && (
+          <DrawerFeesContainer>
+            <NetworkFees networkFee={networkFee} />
+          </DrawerFeesContainer>
         )}
-      </TokenInteractionList>
 
-      {networkFee && (
-        <DrawerFeesContainer>
-          <NetworkFees networkFee={networkFee} />
-        </DrawerFeesContainer>
-      )}
+        <div className="flex-1" />
 
-      <div className="flex-1" />
-
-      <div className="flex flex-col gap-2 px-6 pb-6">
-        <p className="text-caption text-gray-500">
-          {t("pages.earn.stake.withdraw-progress")}
-        </p>
-        <div className="border-t border-gray-200">
-          <VerticalStepper
-            steps={withFailureDescription(steps, failureDescription)}
-          />
+        <div className="flex flex-col gap-2 px-6 pb-6">
+          <p className="text-caption text-gray-500">
+            {t("pages.earn.stake.withdraw-progress")}
+          </p>
+          <div className="border-t border-gray-200">
+            <VerticalStepper
+              steps={withFailureDescription(steps, failureDescription)}
+            />
+          </div>
+          {notice}
         </div>
-        {notice}
       </div>
 
       {onClaim ? (
