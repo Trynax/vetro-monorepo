@@ -1,13 +1,16 @@
+import { oftAbi } from "@vetro-protocol/bridge";
 import { EventEmitter } from "events";
 import i18next from "i18next";
 import {
   encodeAbiParameters,
   encodeEventTopics,
   erc20Abi,
+  padHex,
   type TransactionReceipt,
 } from "viem";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { getBridgeActivityText } from "../../src/components/bridgeForm/bridgeActivity";
 import {
   getClaimActivityText,
   getStakeActivityText,
@@ -40,7 +43,7 @@ const track = function (
 ) {
   const emitter = new EventEmitter();
   const flow = {
-    getSnapshot: () => ({ account, path, ...snapshot }),
+    getSnapshot: () => ({ account, chainId: 43111, path, ...snapshot }),
     on(event: string, listener: (...args: unknown[]) => void) {
       emitter.on(event, listener);
       return flow;
@@ -70,6 +73,7 @@ describe("trackSteps: activity", function () {
     expect(addActivity).not.toHaveBeenCalled();
     emit("user-signed-deposit", hashA);
     expect(addActivity).toHaveBeenCalledExactlyOnceWith(account, {
+      chainId: 43111,
       date: 1234,
       page: "swap",
       status: "pending",
@@ -275,6 +279,48 @@ describe("trackSteps: received amount", function () {
         }),
       },
     });
+  });
+
+  it("builds the bridge text from the received amount and keeps the saved toast", function () {
+    const oft = "0x0000000000000000000000000000000000000008";
+    const { emit, showToast } = track(
+      [{ activity, stepId: "send", toast: storedToast }],
+      [],
+      {
+        meta: { fromToken: toToken, type: "bridge.send" },
+        snapshot: { input: { address: oft } },
+      },
+    );
+    emit("user-signed-send", hashA);
+    emit("send-transaction-succeeded", {
+      logs: [
+        {
+          address: oft,
+          data: encodeAbiParameters(
+            [{ type: "uint32" }, { type: "uint256" }, { type: "uint256" }],
+            [30329, 100n * 10n ** 18n, 90n * 10n ** 18n],
+          ),
+          topics: encodeEventTopics({
+            abi: oftAbi,
+            args: { fromAddress: account, guid: padHex("0x1", { size: 32 }) },
+            eventName: "OFTSent",
+          }),
+        },
+      ],
+    });
+    expect(updateActivity).toHaveBeenCalledExactlyOnceWith({
+      address: account,
+      txHash: hashA,
+      updates: {
+        status: "completed",
+        text: getBridgeActivityText({
+          amount: "90",
+          symbol: "VUSD",
+          t: i18next.t,
+        }),
+      },
+    });
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(storedToast);
   });
 
   it("keeps the saved texts when the receipt has no transfer to the receiver", function () {

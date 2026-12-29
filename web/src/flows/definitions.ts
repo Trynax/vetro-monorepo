@@ -1,3 +1,4 @@
+import { bridgeSendFlow } from "./bridgeSend";
 import { earnCancelWithdrawFlow } from "./earnCancelWithdraw";
 import { earnClaimAllFlow } from "./earnClaimAll";
 import { earnDepositFlow } from "./earnDeposit";
@@ -9,6 +10,7 @@ import { gatewayRequestRedeemFlow } from "./gatewayRequestRedeem";
 import { withGeoRestriction } from "./geoRestriction";
 
 export const definitions = [
+  bridgeSendFlow,
   earnCancelWithdrawFlow,
   earnClaimAllFlow,
   earnDepositFlow,

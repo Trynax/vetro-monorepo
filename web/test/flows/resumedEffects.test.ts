@@ -1,5 +1,7 @@
+import { allowanceQueryKey } from "@hemilabs/react-hooks/useAllowance";
 import { tokenBalanceQueryKey } from "@hemilabs/react-hooks/useTokenBalance";
 import { QueryClient, type QueryKey } from "@tanstack/react-query";
+import { oftAbi } from "@vetro-protocol/bridge";
 import { stakingVaultAbi } from "@vetro-protocol/earn";
 import { EventEmitter } from "events";
 import {
@@ -11,6 +13,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { getBalanceQueryKey } from "wagmi/query";
 
+import { bridgeSendListeners } from "../../src/flows/effects/bridgeSend";
 import { cancelRedeemRequestListeners } from "../../src/flows/effects/cancelRedeemRequest";
 import { depositListeners } from "../../src/flows/effects/deposit";
 import { earnCancelWithdrawListeners } from "../../src/flows/effects/earnCancelWithdraw";
@@ -26,11 +29,19 @@ import {
 } from "../../src/flows/effects/shared";
 import type { FlowEntry } from "../../src/flows/meta";
 import { costBasisQueryKey } from "../../src/hooks/useCostBasis";
+import { previewBridgeQueryKey } from "../../src/hooks/usePreviewBridge";
 import { stakedBalanceQueryKey } from "../../src/hooks/useStakedBalance";
 import { mainnet } from "../../src/networks/mainnet";
 import { canInstantWithdrawQueryKey } from "../../src/pages/earn/hooks/useCanInstantWithdraw";
 import { exitTicketsQueryKey } from "../../src/pages/earn/hooks/useExitTickets";
 import type { ExitTicket } from "../../src/pages/earn/types";
+
+vi.mock("i18next", () => ({
+  default: {
+    t: (key: string, params?: object) =>
+      params ? `${key} ${JSON.stringify(params)}` : key,
+  },
+}));
 
 const account = "0x00000000000000000000000000000000000000aa";
 const gateway = "0x0000000000000000000000000000000000000001";
@@ -788,6 +799,96 @@ describe("the earn claim withdraw effects", function () {
     const { emit, showToast } = claim({ resumed: false });
     emit("flow-succeeded");
     expect(showToast).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the bridge effects", function () {
+  const oft = "0x0000000000000000000000000000000000000009";
+  const hemiVusd = "0x000000000000000000000000000000000000000b";
+  const bridgeInput = {
+    address: oft,
+    amount: 1_000n,
+    destinationChainId: 43111,
+    recipient: account,
+    token: usdc,
+  };
+  const toToken = { address: hemiVusd, chainId: 43111 } as const;
+  const allowanceKey = allowanceQueryKey({
+    owner: account,
+    spender: oft,
+    token: { address: usdc, chainId: mainnet.id },
+  });
+  const destinationBalanceKey = tokenBalanceQueryKey(toToken, account);
+  const previewKey = previewBridgeQueryKey({
+    amount: 1_000n,
+    destinationChainId: 43111,
+    oftAddress: oft,
+    recipient: account,
+    sourceChainId: mainnet.id,
+  });
+  const sentReceipt = {
+    ...receipt,
+    logs: [
+      {
+        address: oft,
+        data: encodeAbiParameters(
+          [{ type: "uint32" }, { type: "uint256" }, { type: "uint256" }],
+          [30329, 999n, 999n],
+        ),
+        topics: encodeEventTopics({
+          abi: oftAbi,
+          args: { fromAddress: account, guid: `0x${"1".repeat(64)}` },
+          eventName: "OFTSent",
+        }),
+      },
+    ],
+  } as unknown as TransactionReceipt;
+
+  const bridge = (resumed: boolean) =>
+    listen({
+      entry: createEntry({
+        input: bridgeInput,
+        meta: { toToken },
+        resumed,
+      }),
+      listeners: bridgeSendListeners,
+      seed: [
+        [allowanceKey, 0n],
+        [balanceKey(usdc), 5_000n],
+        [destinationBalanceKey, 0n],
+        [previewKey, { lzTokenFee: 0n, nativeFee: 1n }],
+      ],
+    });
+
+  it.each(["approve-transaction-succeeded", "approve-transaction-reverted"])(
+    "refetches the allowance on %s",
+    function (event) {
+      const { emit, isInvalidated } = bridge(false);
+      emit(event, receipt);
+      expect(isInvalidated(allowanceKey)).toBe(true);
+    },
+  );
+
+  it.each<[boolean, bigint]>([
+    [false, 4_001n],
+    [true, 5_000n],
+  ])(
+    "takes the sent amount of the OFTSent event from the source balance unless the flow resumed (resumed %s)",
+    function (resumed, expected) {
+      const { emit, read } = bridge(resumed);
+      emit("send-transaction-succeeded", sentReceipt);
+      expect(read(balanceKey(usdc))).toBe(expected);
+    },
+  );
+
+  it("refetches the source reads and drops the fee quote when the flow succeeds", function () {
+    const { emit, isInvalidated, read } = bridge(false);
+    emit("flow-succeeded");
+    expect([
+      isInvalidated(allowanceKey),
+      isInvalidated(balanceKey(usdc)),
+      read(previewKey),
+    ]).toEqual([true, true, undefined]);
   });
 });
 

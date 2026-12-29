@@ -215,13 +215,6 @@ importers:
         version: 4.63.0(@cloudflare/workers-types@4.20260504.1)(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
   packages/bridge:
-    dependencies:
-      to-promise-event:
-        specifier: 1.0.0
-        version: 1.0.0
-      viem-erc20:
-        specifier: 2.2.1
-        version: 2.2.1(viem@2.58.4(bufferutil@4.1.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@4.3.5))
     devDependencies:
       '@tsconfig/node24':
         specifier: 24.0.4

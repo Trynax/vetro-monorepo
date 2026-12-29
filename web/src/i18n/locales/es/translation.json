@@ -278,7 +278,8 @@
         "send-title": "Confirmar en la billetera",
         "title": "Transferencia en curso",
         "waiting-description": "Estamos esperando que los fondos lleguen desde la red de origen — esto puede tardar unos minutos.",
-        "waiting-title": "Esperando que lleguen los fondos"
+        "waiting-title": "Esperando que lleguen los fondos",
+        "wrong-chain": "Cambie su billetera a {{chain}} y vuelva a intentar."
       },
       "select-from-chain": "Seleccionar red de origen",
       "select-to-chain": "Seleccionar red de destino",

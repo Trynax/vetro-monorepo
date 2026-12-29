@@ -1,7 +1,7 @@
 import type { FlowSnapshot, StepStatus, Visit } from "@vetro-protocol/tx-flow";
-import type { RedeemEntry } from "flows/meta";
+import type { BridgeSendEntry, RedeemEntry } from "flows/meta";
 import type { DepositStep } from "pages/earn/components/earnForm/stakeFormReducer";
-import { getReceivedAmount } from "utils/receipt";
+import { findOftSent, getReceivedAmount } from "utils/receipt";
 import type { Address, TransactionReceipt } from "viem";
 
 const failures: StepStatus[] = [
@@ -88,6 +88,24 @@ export const getRedeemOutput = (
     stepId: "redeem",
     token: snapshot.input.tokenOut,
   }) ?? snapshot.results.redeem?.preview;
+
+export const getBridgeOutput = function (
+  snapshot: ReturnType<BridgeSendEntry["flow"]["getSnapshot"]>,
+) {
+  const { account, input, results } = snapshot;
+  const state = findVisit(snapshot, "send")?.state;
+  const event =
+    state?.status === "succeeded"
+      ? findOftSent({
+          account,
+          address: input.address,
+          logs: state.receipt.logs,
+        })
+      : undefined;
+  return (
+    event?.args.amountReceivedLD ?? (results.send ?? results.approve)?.preview
+  );
+};
 
 export const getVisitsAfterGate = function (snapshot: FlowSnapshot) {
   const gate = snapshot.path.findLastIndex(
@@ -277,6 +295,25 @@ export const getRequestRedeemFlowStatus = (
       sending: "request-redeeming",
     } as const,
     sendStepId: "request",
+    snapshot,
+    startedWithApproval,
+  });
+
+export const getBridgeFlowStatus = (
+  snapshot: FlowSnapshot,
+  { startedWithApproval }: { startedWithApproval: boolean },
+) =>
+  getApproveThenSendStatus({
+    names: {
+      approved: "approved",
+      approveError: "approve-error",
+      approving: "approving",
+      done: "sent",
+      error: "send-error",
+      ready: "send-ready",
+      sending: "sending",
+    } as const,
+    sendStepId: "send",
     snapshot,
     startedWithApproval,
   });

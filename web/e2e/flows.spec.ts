@@ -1,5 +1,6 @@
 import { TEST_ADDRESS } from "@hemilabs/anvil-fork-setup/utils";
 import { type Page, expect } from "@playwright/test";
+import { quoteOft } from "@vetro-protocol/bridge/actions";
 import { sVetBtcAddress, sVusdAddress } from "@vetro-protocol/earn";
 import {
   getActiveRequestIds,
@@ -9,6 +10,7 @@ import { gatewayAddresses } from "@vetro-protocol/gateway";
 import { getRedeemRequest } from "@vetro-protocol/gateway/actions";
 import { type Hex, isAddressEqual, maxUint256, parseUnits } from "viem";
 import { getBlock, getTransactionReceipt } from "viem/actions";
+import { hemi } from "viem/chains";
 import { approve, balanceOf } from "viem-erc20/actions";
 
 import { fastForwardTime } from "../scripts/fastForwardTime.ts";
@@ -1146,4 +1148,131 @@ test("withdraw all with the second vault rejected completes on Retry with one mo
       }),
     ).toEqual([]);
   }
+});
+
+const BRIDGE_DISPLAY = "1";
+const BRIDGE_AMOUNT = parseUnits(BRIDGE_DISPLAY, vusd.decimals);
+const vusdOftAdapter = "0xFc8Acf5ef1E8839Ec94151740CfEd95D7E579Afb";
+
+const bridgeDrawer = (page: Page) =>
+  page.getByRole("dialog", { name: "Bridge in progress" });
+
+const openBridgeForm = async function (page: Page) {
+  // The network fee of the form needs the price of ETH.
+  await page.route("**/prices", (route) =>
+    route.fulfill({ json: { prices: { ETH: "3000" } } }),
+  );
+  await page.goto("/bridge");
+  await expect(walletButton(page)).toBeVisible({ timeout: 30_000 });
+};
+
+const submitBridge = async function (page: Page, amount = BRIDGE_DISPLAY) {
+  await fillAmount(page, amount);
+  const submitButton = page.getByRole("button", {
+    exact: true,
+    name: "Bridge",
+  });
+  await expect(submitButton).toBeEnabled({ timeout: 30_000 });
+  await submitButton.click();
+};
+
+const readAmountSent = async () =>
+  (
+    await quoteOft(publicClient, {
+      address: vusdOftAdapter,
+      amount: BRIDGE_AMOUNT,
+      destinationChainId: hemi.id,
+    })
+  ).amountSent;
+
+const expectSent = async function (page: Page) {
+  await expect(page.getByText("Bridge confirmed")).toBeVisible({
+    timeout: CHAIN_TIMEOUT,
+  });
+  await expect(
+    bridgeDrawer(page).getByRole("button", { name: "Retry" }),
+  ).toBeHidden();
+  await expect(anyCounter(page)).toBeHidden();
+};
+
+const closeBridgeDrawer = async function (page: Page) {
+  await bridgeDrawer(page).getByRole("button", { name: "Close" }).click();
+  await expect(bridgeDrawer(page)).toBeHidden();
+};
+
+test("a bridge approves and sends", async function ({ page, walletTxHashes }) {
+  const [vusdBefore, amountSent] = await Promise.all([
+    readBalance(vusd.address),
+    readAmountSent(),
+  ]);
+  await openBridgeForm(page);
+  await submitBridge(page);
+
+  await expectSent(page);
+  expect(walletTxHashes).toHaveLength(2);
+  expect(await readBalance(vusd.address)).toBe(vusdBefore - amountSent);
+  await closeBridgeDrawer(page);
+});
+
+test("close the bridge drawer and reopen it from the counter", async function ({
+  page,
+  walletTxHashes,
+}) {
+  await openBridgeForm(page);
+  await pauseMining();
+  await submitBridge(page);
+  await waitForSent(walletTxHashes, 1);
+  await closeBridgeDrawer(page);
+
+  await expect(counter(page, 1)).toBeVisible();
+  await reopenFromCounter(page);
+  await expect(bridgeDrawer(page)).toBeVisible();
+
+  await resumeMining();
+  await mineBlock();
+  await expectSent(page);
+  expect(walletTxHashes).toHaveLength(2);
+});
+
+test("a rejected bridge send completes on Retry with one approve only", async function ({
+  failTxAt,
+  page,
+  walletTxHashes,
+}) {
+  const [vusdBefore, amountSent] = await Promise.all([
+    readBalance(vusd.address),
+    readAmountSent(),
+  ]);
+  failTxAt.add(1);
+  await openBridgeForm(page);
+  await submitBridge(page);
+
+  await bridgeDrawer(page)
+    .getByRole("button", { name: "Retry" })
+    .click({ timeout: CHAIN_TIMEOUT });
+  await expectSent(page);
+  expect(walletTxHashes).toHaveLength(2);
+  expect(await readBalance(vusd.address)).toBe(vusdBefore - amountSent);
+});
+
+test("a bridge needs no approval when the allowance covers the amount without the dust", async function ({
+  page,
+  walletTxHashes,
+}) {
+  const [vusdBefore, amountSent] = await Promise.all([
+    readBalance(vusd.address),
+    readAmountSent(),
+  ]);
+  const approveHash = await approve(createTestWalletClient(), {
+    address: vusd.address,
+    amount: amountSent,
+    spender: vusdOftAdapter,
+  });
+  await publicClient.waitForTransactionReceipt({ hash: approveHash });
+  await openBridgeForm(page);
+  await submitBridge(page, "1.000000000000000001");
+
+  await expectSent(page);
+  expect(walletTxHashes).toHaveLength(1);
+  expect(await readBalance(vusd.address)).toBe(vusdBefore - amountSent);
 });

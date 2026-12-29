@@ -87,41 +87,43 @@ export function DepositProgressDrawer({
 
   return (
     <div className="flex h-full flex-col">
-      <TokenInteractionList>
-        <TokenInteraction
-          amount={amount}
-          detail={fiatDetail}
-          label={t("pages.earn.stake.you-will-stake")}
-          token={peggedToken}
-        />
-        <TokenInteraction
-          amount={
-            <RenderCryptoValue
-              status={sharesStatus}
-              token={shareToken}
-              value={shares}
-            />
-          }
-          detail={receivedFiatDetail}
-          label={t("pages.earn.stake.you-will-receive-estimated")}
-          token={shareToken}
-        />
-      </TokenInteractionList>
-
-      <DrawerFeesContainer>
-        <NetworkFees networkFee={networkFee} />
-      </DrawerFeesContainer>
-
-      <div className="flex-1" />
-
-      <div className="flex flex-col gap-2 px-6 pb-6">
-        <p className="text-caption text-gray-500">{progressLabel}</p>
-        <div className="border-t border-gray-200">
-          <VerticalStepper
-            steps={withFailureDescription(steps, failureDescription)}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <TokenInteractionList>
+          <TokenInteraction
+            amount={amount}
+            detail={fiatDetail}
+            label={t("pages.earn.stake.you-will-stake")}
+            token={peggedToken}
           />
+          <TokenInteraction
+            amount={
+              <RenderCryptoValue
+                status={sharesStatus}
+                token={shareToken}
+                value={shares}
+              />
+            }
+            detail={receivedFiatDetail}
+            label={t("pages.earn.stake.you-will-receive-estimated")}
+            token={shareToken}
+          />
+        </TokenInteractionList>
+
+        <DrawerFeesContainer>
+          <NetworkFees networkFee={networkFee} />
+        </DrawerFeesContainer>
+
+        <div className="flex-1" />
+
+        <div className="flex flex-col gap-2 px-6 pb-6">
+          <p className="text-caption text-gray-500">{progressLabel}</p>
+          <div className="border-t border-gray-200">
+            <VerticalStepper
+              steps={withFailureDescription(steps, failureDescription)}
+            />
+          </div>
+          {notice}
         </div>
-        {notice}
       </div>
 
       <DrawerRetryFooter onRetry={onRetry} />

@@ -1,11 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { bridgeSendFlow } from "../../src/flows/bridgeSend";
 import { earnCancelWithdrawFlow } from "../../src/flows/earnCancelWithdraw";
 import { earnClaimAllFlow } from "../../src/flows/earnClaimAll";
 import { earnDepositFlow } from "../../src/flows/earnDeposit";
 import { earnWithdrawFlow } from "../../src/flows/earnWithdraw";
 import { gatewayDepositFlow } from "../../src/flows/gatewayDeposit";
 import { gatewayRedeemFlow } from "../../src/flows/gatewayRedeem";
+
+vi.mock("@vetro-protocol/bridge/actions", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  send: vi.fn(),
+}));
 
 vi.mock("@vetro-protocol/gateway/actions", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -28,6 +34,7 @@ vi.mock("viem-erc20/actions", async (importOriginal) => ({
   approve: vi.fn(),
 }));
 
+const bridge = await import("@vetro-protocol/bridge/actions");
 const earn = await import("@vetro-protocol/earn/actions");
 const gateway = await import("@vetro-protocol/gateway/actions");
 const erc20 = await import("viem-erc20/actions");
@@ -76,6 +83,7 @@ const redeemInput = {
 };
 
 beforeEach(function () {
+  vi.mocked(bridge.send).mockResolvedValue("0xb");
   vi.mocked(gateway.deposit).mockResolvedValue("0xd");
   vi.mocked(gateway.redeem).mockResolvedValue("0xr");
   vi.mocked(erc20.approve).mockResolvedValue("0xa");
@@ -380,5 +388,72 @@ describe("the earn withdrawal steps", function () {
       address: vaultAddress,
       requestId: 9n,
     });
+  });
+});
+
+describe("the bridge steps", function () {
+  const oft = "0x0000000000000000000000000000000000000007";
+  const bridgeInput = {
+    address: oft,
+    amount: 1_000n,
+    amountSent: 995n,
+    approveAmount: 10_000n,
+    destinationChainId: 43111,
+    minAmount: 990n,
+    recipient: account,
+    token,
+  } as const;
+
+  it.each<[boolean, boolean]>([
+    [false, true],
+    [true, false],
+  ])(
+    "skips the approval when the before says that it needs approval %s: %s",
+    function (needsApproval, expected) {
+      const { skip } = txStep(bridgeSendFlow.steps.approve);
+      expect(
+        skip!({ input: bridgeInput } as never, { needsApproval } as never),
+      ).toBe(expected);
+    },
+  );
+
+  it("approves the amount of the before for the OFT", async function () {
+    await txStep(bridgeSendFlow.steps.approve).send(
+      { input: bridgeInput, walletClient } as never,
+      { approveAmount: 995n, needsApproval: true } as never,
+    );
+    expect(erc20.approve).toHaveBeenCalledExactlyOnceWith(walletClient, {
+      address: token,
+      amount: 995n,
+      spender: oft,
+    });
+  });
+
+  it("sends the fee and the min-out of the before, not the min-out of the input", async function () {
+    const fee = { lzTokenFee: 0n, nativeFee: 100n };
+    await txStep(bridgeSendFlow.steps.send).send(
+      { input: bridgeInput, walletClient } as never,
+      { fee, minAmount: 985n } as never,
+    );
+    expect(bridge.send).toHaveBeenCalledExactlyOnceWith(walletClient, {
+      address: oft,
+      amount: 1_000n,
+      destinationChainId: 43111,
+      fee,
+      minAmount: 985n,
+      recipient: account,
+    });
+  });
+
+  it("validates the approve amount", function () {
+    expect([
+      bridgeSendFlow.validate(bridgeInput),
+      bridgeSendFlow.validate({ ...bridgeInput, approveAmount: 999n }),
+      bridgeSendFlow.validate({ ...bridgeInput, minAmount: 1_001n }),
+    ]).toEqual([
+      undefined,
+      "Approve amount must be greater than or equal to amount",
+      "Min amount must be less than or equal to amount",
+    ]);
   });
 });

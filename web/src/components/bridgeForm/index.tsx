@@ -3,20 +3,18 @@ import { useNativeBalance } from "@hemilabs/react-hooks/useNativeBalance";
 import { useNeedsApproval } from "@hemilabs/react-hooks/useNeedsApproval";
 import { useTokenBalance } from "@hemilabs/react-hooks/useTokenBalance";
 import { ApproveSection } from "components/approveSection";
-import { Toast } from "components/base/toast";
 import { FormSection, FormSectionItem } from "components/feesContainer";
 import { SetMaxErc20Balance } from "components/setMaxErc20Balance";
 import { TokenInput } from "components/tokenInput";
 import { TokenBalance } from "components/tokenInput/tokenBalance";
 import { TokenSelectorModal } from "components/tokenSelectorModal";
-import { useActivityTracking } from "hooks/useActivityTracking";
-import { useBridge } from "hooks/useBridge";
 import { useBridgeLayerZeroFee } from "hooks/useBridgeLayerZeroFee";
 import { useBridgeNetworkFee } from "hooks/useBridgeNetworkFee";
 import { useQuoteOft } from "hooks/useQuoteOft";
+import { useStartFlow } from "hooks/useStartFlow";
 import { useTotalBridgeSendFees } from "hooks/useTotalBridgeSendFees";
 import { getChainById } from "networks";
-import { type FormEvent, useReducer, useState } from "react";
+import { type FormEvent, useReducer } from "react";
 import { useTranslation } from "react-i18next";
 import type { BridgeableToken } from "types";
 import {
@@ -28,17 +26,15 @@ import { knownBridgeableTokens } from "utils/bridgeableTokens";
 import { formatFiatNumberRoundDown } from "utils/format";
 import { getNativeToken } from "utils/nativeToken";
 import { formatAmount, parseTokenUnits } from "utils/token";
-import { useAccount } from "wagmi";
+import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 
+import { getBridgeActivityText } from "./bridgeActivity";
 import { BridgeFees } from "./bridgeFees";
 import { BridgeSubmitButton } from "./bridgeSubmitButton";
-import {
-  type BridgeFlowStatus,
-  BridgeSubmitDrawer,
-} from "./bridgeSubmitDrawer";
 import { BridgeTokenFiatValue } from "./bridgeTokenFiatValue";
 import { Form } from "./form";
 import { bridgeFormReducer } from "./reducer";
+import { isBridgeEntry, useBridgeInProgress } from "./useBridgeInProgress";
 
 function getInitialState(tokens: BridgeableToken[]) {
   const fromToken = tokens[0];
@@ -60,10 +56,13 @@ export function BridgeForm() {
   );
   const { approve10x, fromInputValue, fromToken, toToken } = state;
 
-  const [flowStatus, setFlowStatus] = useState<BridgeFlowStatus>("idle");
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [startedWithApproval, setStartedWithApproval] = useState(false);
-  const [showToast, setShowToast] = useState(false);
+  const publicClient = usePublicClient({ chainId: fromToken.chainId });
+  const { data: walletClient } = useWalletClient({
+    assertChainId: false,
+    chainId: fromToken.chainId,
+  });
+  const { mutate: runFlow } = useStartFlow("bridge.send");
+  const isBridgeInProgress = useBridgeInProgress();
 
   const debouncedInputValue = useDebounce(fromInputValue);
   const amountBigInt = parseTokenUnits(debouncedInputValue, fromToken);
@@ -101,7 +100,7 @@ export function BridgeForm() {
   const nativeBalance = nativeBalanceData?.value;
 
   const { data: needsApproval } = useNeedsApproval({
-    amount: amountBigInt,
+    amount: oftQuote?.amountSent ?? amountBigInt,
     spender: oftAddress,
     token: { address: fromToken.address, chainId: fromToken.chainId },
   });
@@ -162,77 +161,6 @@ export function BridgeForm() {
   const fromChain = getChainById(fromToken.chainId);
   const toChain = getChainById(toToken.chainId);
 
-  const { onCompleted, onFailed, onPending, onTransactionHash } =
-    useActivityTracking({
-      page: "bridge",
-      text: t("pages.bridge.activity.bridge-text", {
-        amount: toAmountDisplay,
-        count: Number(toAmountDisplay),
-        symbol: fromToken.symbol,
-      }),
-      title: `${t("nav.bridge")} · ${t("pages.bridge.activity.bridge-title", {
-        fromChain: fromChain.name,
-        toChain: toChain.name,
-      })}`,
-    });
-
-  function failCurrentStep() {
-    onFailed();
-    setFlowStatus((status) =>
-      status === "approving" ? "approve-error" : "send-error",
-    );
-  }
-
-  const bridgeMutation = useBridge({
-    amount: amountBigInt,
-    approveAmount,
-    destinationChainId: toToken.chainId,
-    oftAddress,
-    onEmitter(emitter) {
-      emitter.on("user-signed-approval", () => setFlowStatus("approving"));
-      emitter.on("approve-transaction-succeeded", () =>
-        setFlowStatus("approved"),
-      );
-      emitter.on("approve-transaction-reverted", () =>
-        setFlowStatus("approve-error"),
-      );
-      emitter.on("user-signing-approval-error", () =>
-        setFlowStatus("approve-error"),
-      );
-      emitter.on("pre-send", () => setFlowStatus("send-ready"));
-      emitter.on("user-signed-send", function (hash) {
-        onTransactionHash(hash);
-        onPending();
-        setFlowStatus("sending");
-      });
-      emitter.on("send-transaction-succeeded", function () {
-        onCompleted();
-        setFlowStatus("sent");
-        setShowToast(true);
-      });
-      emitter.on("send-transaction-reverted", function () {
-        onFailed();
-        setFlowStatus("send-error");
-      });
-      emitter.on("user-signing-send-error", function () {
-        onFailed();
-        setFlowStatus("send-error");
-      });
-      emitter.on("send-failed", function () {
-        onFailed();
-        setFlowStatus("send-error");
-      });
-      emitter.on("send-failed-validation", function () {
-        onFailed();
-        setFlowStatus("send-error");
-      });
-      emitter.on("unexpected-error", failCurrentStep);
-    },
-    onError: failCurrentStep,
-    sourceChainId: fromToken.chainId,
-    sourceTokenAddress: fromToken.address,
-  });
-
   const fromTokens = knownBridgeableTokens.filter(
     (token) =>
       token.chainId !== fromToken.chainId || token.symbol !== fromToken.symbol,
@@ -273,26 +201,67 @@ export function BridgeForm() {
     dispatch({ type: "TOGGLE_APPROVE_10X" });
   }
 
-  function handleRetry() {
-    setFlowStatus(startedWithApproval ? "approving" : "send-ready");
-    bridgeMutation.mutate();
-  }
-
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!inputError && account && dataReady) {
-      setStartedWithApproval(!!needsApproval);
-      setFlowStatus(needsApproval ? "approving" : "send-ready");
-      bridgeMutation.mutate();
-      setIsDrawerOpen(true);
+    if (
+      inputError ||
+      !account ||
+      !dataReady ||
+      !oftQuote ||
+      !walletClient ||
+      !publicClient
+    ) {
+      return;
     }
-  }
-
-  function handleDrawerClose() {
-    setIsDrawerOpen(false);
-    if (flowStatus === "sent") {
-      dispatch({ payload: "0", type: "SET_FROM_INPUT_VALUE" });
-    }
+    runFlow({
+      input: {
+        address: oftAddress,
+        amount: amountBigInt,
+        amountSent: oftQuote.amountSent,
+        approveAmount,
+        destinationChainId: toToken.chainId,
+        minAmount: oftQuote.amountReceived,
+        recipient: account,
+        token: fromToken.address,
+      },
+      meta: {
+        fromAmount: fromInputValue,
+        fromToken,
+        startedWithApproval: !!fromToken.oftAdapterAddress && !!needsApproval,
+        toAmount: toAmountDisplay,
+        toToken,
+        tracked: [
+          {
+            activity: {
+              page: "bridge",
+              text: getBridgeActivityText({
+                amount: toAmountDisplay,
+                symbol: fromToken.symbol,
+                t,
+              }),
+              title: `${t("nav.bridge")} · ${t(
+                "pages.bridge.activity.bridge-title",
+                { fromChain: fromChain.name, toChain: toChain.name },
+              )}`,
+            },
+            stepId: "send",
+            toast: {
+              description: t("pages.bridge.toast.bridge-description"),
+              title: t("pages.bridge.toast.bridge-title"),
+            },
+          },
+        ],
+        type: "bridge.send",
+      },
+      onEvents(emitter) {
+        emitter.on("send-transaction-succeeded", () =>
+          dispatch({ payload: "0", type: "SET_FROM_INPUT_VALUE" }),
+        );
+      },
+      publicClient,
+      replaces: isBridgeEntry,
+      walletClient,
+    });
   }
 
   return (
@@ -346,7 +315,7 @@ export function BridgeForm() {
         <BridgeSubmitButton
           inputError={inputError}
           isLoadingData={!!account && !dataReady}
-          isPending={bridgeMutation.isPending}
+          isPending={isBridgeInProgress}
           isPreviewError={isTotalFeeError}
         />
       </Form>
@@ -365,28 +334,6 @@ export function BridgeForm() {
           total={total}
         />
       </FormSection>
-      {isDrawerOpen && flowStatus !== "idle" && (
-        <BridgeSubmitDrawer
-          flowStatus={flowStatus}
-          fromAmount={fromInputValue}
-          fromToken={fromToken}
-          layerZeroFee={layerZeroFee}
-          networkFee={networkFee}
-          onClose={handleDrawerClose}
-          onRetry={handleRetry}
-          showApproveStep={startedWithApproval}
-          toAmount={toAmountDisplay}
-          total={total}
-          toToken={toToken}
-        />
-      )}
-      {showToast && (
-        <Toast
-          description={t("pages.bridge.toast.bridge-description")}
-          onClose={() => setShowToast(false)}
-          title={t("pages.bridge.toast.bridge-title")}
-        />
-      )}
     </>
   );
 }

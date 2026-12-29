@@ -3,6 +3,7 @@ import type { ToastContent } from "components/base/toast";
 import type { FlowEntry } from "flows/meta";
 
 import { trackSteps } from "./activity";
+import { bridgeSendListeners } from "./bridgeSend";
 import { cancelRedeemRequestListeners } from "./cancelRedeemRequest";
 import { depositListeners } from "./deposit";
 import { earnCancelWithdrawListeners } from "./earnCancelWithdraw";
@@ -24,6 +25,7 @@ const listenersByType: {
     params: FlowListenerParams<Extract<FlowEntry, { meta: { type: Type } }>>,
   ) => void;
 } = {
+  "bridge.send": bridgeSendListeners,
   "earn.cancel-withdraw": earnCancelWithdrawListeners,
   "earn.claim-all": earnClaimAllListeners,
   "earn.deposit": earnDepositListeners,

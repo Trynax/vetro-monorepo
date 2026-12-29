@@ -1,788 +1,209 @@
 import {
   type Address,
-  type TransactionReceipt,
-  type WalletClient,
+  type Client,
   decodeFunctionData,
   padHex,
   zeroAddress,
-  zeroHash,
 } from "viem";
-import {
-  estimateContractGas,
-  estimateFeesPerGas,
-  getBalance,
-  readContract,
-  simulateContract,
-  waitForTransactionReceipt,
-  writeContract,
-} from "viem/actions";
+import { writeContract } from "viem/actions";
 import { bsc, hemi } from "viem/chains";
-import { allowance, approve } from "viem-erc20/actions";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { oftAbi } from "../../src/abi/oftAbi.ts";
-import { encodeSend, send } from "../../src/actions/wallet/send.ts";
+import { quoteOft } from "../../src/actions/public/quoteOft.ts";
+import {
+  checkSend,
+  encodeSend,
+  send,
+  validateSend,
+} from "../../src/actions/wallet/send.ts";
 
+vi.mock("../../src/actions/public/quoteOft.ts", () => ({
+  quoteOft: vi.fn(),
+}));
 vi.mock("viem/actions", () => ({
-  estimateContractGas: vi.fn(),
-  estimateFeesPerGas: vi.fn(),
-  getBalance: vi.fn(),
-  readContract: vi.fn(),
-  simulateContract: vi.fn(),
-  waitForTransactionReceipt: vi.fn(),
   writeContract: vi.fn(),
 }));
 
-vi.mock("viem-erc20/actions", () => ({
-  allowance: vi.fn(),
-  approve: vi.fn(),
-}));
+const account = {
+  address: "0x1111111111111111111111111111111111111111" as Address,
+  type: "json-rpc" as const,
+};
 
-const account = "0x1111111111111111111111111111111111111111" as Address;
-const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as Address;
+const client = { account, chain: bsc } as unknown as Client;
 
-const mockWalletClient = {
-  account: { address: account },
-  chain: bsc,
-} as unknown as WalletClient;
-
-const validParameters = {
-  amount: BigInt(1000),
+const params = {
+  address: "0x3333333333333333333333333333333333333333" as Address,
+  amount: 1000n,
   destinationChainId: hemi.id,
-  minAmount: BigInt(990),
-  oftAddress: "0x1234567890123456789012345678901234567890" as Address,
+  minAmount: 990n,
   recipient: "0x2222222222222222222222222222222222222222" as Address,
 };
 
-const fee = { lzTokenFee: 0n, nativeFee: 1_000_000_000n };
+const fee = { lzTokenFee: 0n, nativeFee: 7_000_000n };
 
-const mockReadContractFor = function ({
-  approvalRequired = false,
-  quoteFees = [fee],
-}: { approvalRequired?: boolean; quoteFees?: (typeof fee)[] } = {}) {
-  let quoteIndex = 0;
-  vi.mocked(readContract).mockImplementation(async function (
-    _client: unknown,
-    params: { functionName: string },
-  ): Promise<unknown> {
-    switch (params.functionName) {
-      case "approvalRequired":
-        return approvalRequired;
-      case "token":
-        return tokenAddress;
-      case "quoteSend": {
-        const quoteFee = quoteFees[quoteIndex] ?? quoteFees.at(-1);
-        quoteIndex += 1;
-        return quoteFee;
-      }
-      default:
-        throw new Error(`unexpected functionName: ${params.functionName}`);
-    }
-  });
+const sendParam = {
+  amountLD: 1000n,
+  composeMsg: "0x",
+  dstEid: 30329,
+  extraOptions: "0x",
+  minAmountLD: 990n,
+  oftCmd: "0x",
+  to: padHex(params.recipient, { size: 32 }),
 };
 
-beforeEach(function () {
-  vi.resetAllMocks();
-  vi.mocked(estimateContractGas).mockResolvedValue(100_000n);
-  vi.mocked(estimateFeesPerGas).mockResolvedValue({
-    maxFeePerGas: 10n,
-    maxPriorityFeePerGas: 1n,
+const hash = `0x${"ab".repeat(32)}` as const;
+
+describe("validateSend", function () {
+  it("returns undefined for valid params", function () {
+    expect(validateSend(params)).toBeUndefined();
   });
-  vi.mocked(getBalance).mockResolvedValue(1_000_000_000_000n);
+
+  it.each([
+    [{ address: "0xinvalid" as Address }, "OFT address is invalid"],
+    [{ address: zeroAddress }, "OFT address is invalid"],
+    [{ recipient: "0xinvalid" as Address }, "Recipient address is invalid"],
+    [{ recipient: zeroAddress }, "Recipient address is invalid"],
+    [{ amount: 1000 as unknown as bigint }, "Amount must be a bigint"],
+    [{ amount: 0n }, "Amount must be greater than 0"],
+    [{ minAmount: 990 as unknown as bigint }, "Min amount must be a bigint"],
+    [{ minAmount: 0n }, "Min amount must be greater than 0"],
+    [{ minAmount: 1001n }, "Min amount must be less than or equal to amount"],
+    [{ destinationChainId: 999_999 }, "Unsupported destination chain"],
+  ])("returns the reason for %o", function (change, reason) {
+    expect(validateSend({ ...params, ...change })).toBe(reason);
+  });
+});
+
+describe("checkSend", function () {
+  it("returns the validation reason and reads nothing", async function () {
+    await expect(checkSend(client, { ...params, amount: 0n })).resolves.toBe(
+      "Amount must be greater than 0",
+    );
+    expect(quoteOft).not.toHaveBeenCalled();
+  });
+
+  it("returns the reason when the client has no chain", async function () {
+    await expect(
+      checkSend({ account } as unknown as Client, params),
+    ).resolves.toBe("Chain is not defined on client");
+    expect(quoteOft).not.toHaveBeenCalled();
+  });
+
+  it("returns the reason when the destination chain is the chain of the client", async function () {
+    await expect(
+      checkSend(client, { ...params, destinationChainId: bsc.id }),
+    ).resolves.toBe("Destination chain must be different from source chain");
+    expect(quoteOft).not.toHaveBeenCalled();
+  });
+
+  it("returns the reason when the received amount is below the min amount", async function () {
+    vi.mocked(quoteOft).mockResolvedValue({
+      amountReceived: 989n,
+      amountSent: 1000n,
+    });
+
+    await expect(checkSend(client, params)).resolves.toBe(
+      "Received amount is below the min amount",
+    );
+  });
+
+  it("quotes the OFT and returns undefined when the send can go", async function () {
+    vi.mocked(quoteOft).mockResolvedValue({
+      amountReceived: 990n,
+      amountSent: 1000n,
+    });
+
+    await expect(checkSend(client, params)).resolves.toBeUndefined();
+
+    expect(quoteOft).toHaveBeenCalledExactlyOnceWith(client, {
+      address: params.address,
+      amount: 1000n,
+      destinationChainId: hemi.id,
+    });
+  });
 });
 
 describe("send", function () {
-  it("should emit 'send-failed-validation' if client is not defined", async function () {
-    const { emitter, promise } = send(
-      // @ts-expect-error - Testing invalid input
-      undefined,
-      validParameters,
-    );
-
-    const onSendFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Client is not defined",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'send-failed-validation' and 'send-settled' if params is not defined", async function () {
-    const { emitter, promise } = send(
-      mockWalletClient,
-      // @ts-expect-error - Testing invalid input
-      undefined,
-    );
-
-    const onSendFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledOnce();
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'send-failed-validation' if client.chain is not defined", async function () {
-    const clientWithoutChain = {
-      account: { address: account },
-    } as WalletClient;
-    const { emitter, promise } = send(clientWithoutChain, validParameters);
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Chain is not defined on wallet client",
-    );
-  });
-
-  it("should emit 'send-failed-validation' if client.account is not defined", async function () {
-    const clientWithoutAccount = { chain: bsc } as unknown as WalletClient;
-    const { emitter, promise } = send(clientWithoutAccount, validParameters);
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Client must have an account",
-    );
-  });
-
-  it("should emit 'send-failed-validation' if oftAddress is invalid", async function () {
-    const { emitter, promise } = send(mockWalletClient, {
-      ...validParameters,
-      oftAddress: zeroAddress,
-    });
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "OFT address is invalid",
-    );
-  });
-
-  it("should emit 'send-failed-validation' if recipient is invalid", async function () {
-    const { emitter, promise } = send(mockWalletClient, {
-      ...validParameters,
-      recipient: zeroAddress,
-    });
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Recipient address is invalid",
-    );
-  });
-
-  it("should emit 'send-failed-validation' if amount is not a bigint", async function () {
-    const { emitter, promise } = send(mockWalletClient, {
-      ...validParameters,
-      // @ts-expect-error - Testing invalid input
-      amount: 1000,
-    });
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Amount must be a bigint",
-    );
-  });
-
-  it("should emit 'send-failed-validation' if amount is zero", async function () {
-    const { emitter, promise } = send(mockWalletClient, {
-      ...validParameters,
-      amount: 0n,
-    });
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Amount must be greater than 0",
-    );
-  });
-
-  it("should emit 'send-failed-validation' if minAmount is missing", async function () {
-    const { minAmount, ...parameters } = validParameters;
-    // @ts-expect-error - Testing invalid input
-    const { emitter, promise } = send(mockWalletClient, parameters);
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Min amount must be a bigint",
-    );
-    expect(readContract).not.toHaveBeenCalled();
-  });
-
-  it("should emit 'send-failed-validation' if minAmount is greater than amount", async function () {
-    const { emitter, promise } = send(mockWalletClient, {
-      ...validParameters,
-      minAmount: validParameters.amount + 1n,
-    });
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Min amount must be less than or equal to amount",
-    );
-  });
-
-  it("should emit 'send-failed-validation' if minAmount is zero", async function () {
-    const { emitter, promise } = send(mockWalletClient, {
-      ...validParameters,
-      minAmount: 0n,
-    });
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Min amount must be greater than 0",
-    );
-  });
-
-  it("should emit 'send-failed-validation' if approveAmount is not a bigint", async function () {
-    const { emitter, promise } = send(mockWalletClient, {
-      ...validParameters,
-      // @ts-expect-error - Testing invalid input
-      approveAmount: 1000,
-    });
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Approve amount must be a bigint",
-    );
-  });
-
-  it("should emit 'send-failed-validation' if approveAmount is less than amount", async function () {
-    const { emitter, promise } = send(mockWalletClient, {
-      ...validParameters,
-      approveAmount: validParameters.amount - 1n,
-    });
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Approve amount must be greater than or equal to amount",
-    );
-  });
-
-  it("should emit 'send-failed-validation' when source and destination chains match", async function () {
-    const { emitter, promise } = send(mockWalletClient, {
-      ...validParameters,
-      destinationChainId: bsc.id,
-    });
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Destination chain must be different from source chain",
-    );
-  });
-
-  it("should emit 'send-failed-validation' when destinationChainId has no EID", async function () {
-    const { emitter, promise } = send(mockWalletClient, {
-      ...validParameters,
-      destinationChainId: 999_999,
-    });
-
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Unsupported destination chain",
-    );
-  });
-
-  it("should stop before approval when native balance cannot cover fee and approval gas", async function () {
-    mockReadContractFor({ approvalRequired: true });
-    vi.mocked(allowance).mockResolvedValue(validParameters.amount - 1n);
-    vi.mocked(getBalance).mockResolvedValue(fee.nativeFee + 999_999n);
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "insufficient balance for fee and gas",
-    );
-    expect(approve).not.toHaveBeenCalled();
-  });
-
-  it("should stop before send when native balance cannot cover the native fee", async function () {
-    mockReadContractFor({ approvalRequired: false });
-    vi.mocked(getBalance).mockResolvedValue(fee.nativeFee - 1n);
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "insufficient balance for fee",
-    );
-    expect(estimateContractGas).not.toHaveBeenCalled();
-    expect(simulateContract).not.toHaveBeenCalled();
+  it("rejects when the client has no account", async function () {
+    await expect(
+      send({ chain: bsc } as unknown as Client, { ...params, fee }),
+    ).rejects.toThrow("Client must have an account");
     expect(writeContract).not.toHaveBeenCalled();
   });
 
-  it("should stop before send when native balance cannot cover fee and send gas", async function () {
-    mockReadContractFor({ approvalRequired: false });
-    vi.mocked(getBalance).mockResolvedValue(fee.nativeFee + 999_999n);
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "insufficient balance for fee and gas",
-    );
-    expect(simulateContract).not.toHaveBeenCalled();
+  it("rejects when the client has no chain", async function () {
+    await expect(
+      send({ account } as unknown as Client, { ...params, fee }),
+    ).rejects.toThrow("Chain is not defined on wallet client");
     expect(writeContract).not.toHaveBeenCalled();
   });
 
-  it("should stop after approval when the second quote exceeds the native balance", async function () {
-    const secondFee = { lzTokenFee: 0n, nativeFee: fee.nativeFee * 2n };
-    mockReadContractFor({
-      approvalRequired: true,
-      quoteFees: [fee, secondFee],
-    });
-    vi.mocked(allowance).mockResolvedValue(validParameters.amount - 1n);
-    vi.mocked(approve).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue({
-      status: "success",
-    } as TransactionReceipt);
-    vi.mocked(getBalance).mockResolvedValue(fee.nativeFee + 100_000n * 10n);
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onSendFailedValidation = vi.fn();
-    emitter.on("send-failed-validation", onSendFailedValidation);
-
-    await promise;
-
-    expect(onSendFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "insufficient balance for fee",
-    );
-    expect(simulateContract).not.toHaveBeenCalled();
+  it("rejects with the validation reason", async function () {
+    await expect(
+      send(client, { ...params, fee, minAmount: 0n }),
+    ).rejects.toThrow("Min amount must be greater than 0");
+    expect(writeContract).not.toHaveBeenCalled();
   });
 
-  it("should skip approval entirely when approvalRequired is false", async function () {
-    mockReadContractFor({ approvalRequired: false });
-    vi.mocked(simulateContract).mockResolvedValue({ request: {} } as never);
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue({
-      status: "success",
-    } as TransactionReceipt);
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-
-    const onPreApprove = vi.fn();
-    const onPreSend = vi.fn();
-    const onUserSignedSend = vi.fn();
-    const onSendTransactionSucceeded = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("pre-approve", onPreApprove);
-    emitter.on("pre-send", onPreSend);
-    emitter.on("user-signed-send", onUserSignedSend);
-    emitter.on("send-transaction-succeeded", onSendTransactionSucceeded);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(onPreApprove).not.toHaveBeenCalled();
-    expect(allowance).not.toHaveBeenCalled();
-    expect(approve).not.toHaveBeenCalled();
-    expect(onPreSend).toHaveBeenCalledOnce();
-    expect(onUserSignedSend).toHaveBeenCalledExactlyOnceWith(zeroHash);
-    expect(onSendTransactionSucceeded).toHaveBeenCalledOnce();
-    expect(onSettled).toHaveBeenCalledOnce();
+  it("rejects when the destination chain is the chain of the client", async function () {
+    await expect(
+      send(client, { ...params, destinationChainId: bsc.id, fee }),
+    ).rejects.toThrow("Destination chain must be different from source chain");
+    expect(writeContract).not.toHaveBeenCalled();
   });
 
-  it("should read token() and allowance but skip approve when allowance is sufficient", async function () {
-    mockReadContractFor({ approvalRequired: true });
-    vi.mocked(allowance).mockResolvedValue(validParameters.amount);
-    vi.mocked(simulateContract).mockResolvedValue({ request: {} } as never);
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue({
-      status: "success",
-    } as TransactionReceipt);
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-
-    const onPreApprove = vi.fn();
-    const onPreSend = vi.fn();
-    const onSendTransactionSucceeded = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("pre-approve", onPreApprove);
-    emitter.on("pre-send", onPreSend);
-    emitter.on("send-transaction-succeeded", onSendTransactionSucceeded);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(allowance).toHaveBeenCalledOnce();
-    expect(approve).not.toHaveBeenCalled();
-    expect(onPreApprove).not.toHaveBeenCalled();
-    expect(onPreSend).toHaveBeenCalledOnce();
-    expect(onSendTransactionSucceeded).toHaveBeenCalledOnce();
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should run full approval lifecycle when approvalRequired and allowance is insufficient", async function () {
-    const secondFee = { lzTokenFee: 0n, nativeFee: fee.nativeFee * 2n };
-    mockReadContractFor({
-      approvalRequired: true,
-      quoteFees: [fee, secondFee],
-    });
-    vi.mocked(allowance).mockResolvedValue(validParameters.amount - 1n);
-    vi.mocked(approve).mockResolvedValue(zeroHash);
-    vi.mocked(simulateContract).mockResolvedValue({ request: {} } as never);
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt)
-      .mockResolvedValueOnce({ status: "success" } as TransactionReceipt)
-      .mockResolvedValueOnce({ status: "success" } as TransactionReceipt);
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-
-    const onPreApprove = vi.fn();
-    const onUserSignedApproval = vi.fn();
-    const onApproveTransactionSucceeded = vi.fn();
-    const onPreSend = vi.fn();
-    const onUserSignedSend = vi.fn();
-    const onSendTransactionSucceeded = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("pre-approve", onPreApprove);
-    emitter.on("user-signed-approval", onUserSignedApproval);
-    emitter.on("approve-transaction-succeeded", onApproveTransactionSucceeded);
-    emitter.on("pre-send", onPreSend);
-    emitter.on("user-signed-send", onUserSignedSend);
-    emitter.on("send-transaction-succeeded", onSendTransactionSucceeded);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(onPreApprove).toHaveBeenCalledOnce();
-    expect(approve).toHaveBeenCalledOnce();
-    expect(onUserSignedApproval).toHaveBeenCalledExactlyOnceWith(zeroHash);
-    expect(onApproveTransactionSucceeded).toHaveBeenCalledOnce();
-    expect(onPreSend).toHaveBeenCalledOnce();
-    expect(onUserSignedSend).toHaveBeenCalledExactlyOnceWith(zeroHash);
-    expect(onSendTransactionSucceeded).toHaveBeenCalledOnce();
-    expect(simulateContract).toHaveBeenCalledWith(
-      mockWalletClient,
-      expect.objectContaining({
-        args: [expect.anything(), secondFee, account],
-        value: secondFee.nativeFee,
+  it("rejects when the native fee is not a bigint", async function () {
+    await expect(
+      send(client, {
+        ...params,
+        fee: { lzTokenFee: 0n, nativeFee: 7 as unknown as bigint },
       }),
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
+    ).rejects.toThrow("Fee must have a bigint native fee");
+    expect(writeContract).not.toHaveBeenCalled();
   });
 
-  it("should approve with explicit approveAmount when allowance is insufficient", async function () {
-    mockReadContractFor({ approvalRequired: true });
-    const approveAmount = validParameters.amount * 10n;
-    vi.mocked(allowance).mockResolvedValue(0n);
-    vi.mocked(approve).mockResolvedValue(zeroHash);
-    vi.mocked(simulateContract).mockResolvedValue({ request: {} } as never);
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt)
-      .mockResolvedValueOnce({ status: "success" } as TransactionReceipt)
-      .mockResolvedValueOnce({ status: "success" } as TransactionReceipt);
+  it("rejects when the fee has a LayerZero token fee", async function () {
+    await expect(
+      send(client, { ...params, fee: { lzTokenFee: 1n, nativeFee: 7n } }),
+    ).rejects.toThrow("LayerZero token fee is not supported");
+    expect(writeContract).not.toHaveBeenCalled();
+  });
 
-    const { emitter, promise } = send(mockWalletClient, {
-      ...validParameters,
-      approveAmount,
+  it("calls writeContract one time with the fee as value and returns the hash", async function () {
+    vi.mocked(writeContract).mockResolvedValue(hash);
+
+    await expect(send(client, { ...params, fee })).resolves.toBe(hash);
+
+    expect(writeContract).toHaveBeenCalledExactlyOnceWith(client, {
+      abi: oftAbi,
+      account,
+      address: params.address,
+      args: [sendParam, fee, account.address],
+      chain: bsc,
+      functionName: "send",
+      value: 7_000_000n,
     });
-
-    const onSettled = vi.fn();
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(approve).toHaveBeenCalledWith(
-      mockWalletClient,
-      expect.objectContaining({ amount: approveAmount }),
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
   });
 
-  it("should use the same send parameters for quoting, sending and encoding", async function () {
-    mockReadContractFor({ approvalRequired: false });
-    vi.mocked(simulateContract).mockResolvedValue({ request: {} } as never);
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue({
-      status: "success",
-    } as TransactionReceipt);
+  it("rejects with the error of writeContract", async function () {
+    const error = new Error("execution reverted");
+    vi.mocked(writeContract).mockRejectedValue(error);
 
-    const { promise } = send(mockWalletClient, validParameters);
-    await promise;
+    await expect(send(client, { ...params, fee })).rejects.toBe(error);
+  });
+});
 
-    const sendParam = {
-      amountLD: validParameters.amount,
-      composeMsg: "0x",
-      dstEid: 30329,
-      extraOptions: "0x",
-      minAmountLD: validParameters.minAmount,
-      oftCmd: "0x",
-      to: padHex(validParameters.recipient, { size: 32 }),
-    };
-    expect(readContract).toHaveBeenCalledWith(
-      mockWalletClient,
-      expect.objectContaining({
-        args: [sendParam, false],
-        functionName: "quoteSend",
-      }),
-    );
-    expect(simulateContract).toHaveBeenCalledWith(
-      mockWalletClient,
-      expect.objectContaining({
-        args: [sendParam, fee, account],
-        value: fee.nativeFee,
-      }),
-    );
+describe("encodeSend", function () {
+  it("encodes the send call", function () {
     const data = encodeSend({
-      ...validParameters,
+      ...params,
       fee,
-      refundAddress: account,
+      refundAddress: account.address,
     });
     expect(decodeFunctionData({ abi: oftAbi, data })).toEqual({
-      args: [sendParam, fee, account],
+      args: [sendParam, fee, account.address],
       functionName: "send",
     });
-  });
-
-  it("should use walletClient.account.address as refundAddress", async function () {
-    mockReadContractFor({ approvalRequired: false });
-    vi.mocked(simulateContract).mockResolvedValue({ request: {} } as never);
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue({
-      status: "success",
-    } as TransactionReceipt);
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onSettled = vi.fn();
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(simulateContract).toHaveBeenCalledWith(
-      mockWalletClient,
-      expect.objectContaining({
-        args: [expect.anything(), fee, account],
-      }),
-    );
-  });
-
-  it("should emit 'user-signing-approval-error' when approval signing fails", async function () {
-    mockReadContractFor({ approvalRequired: true });
-    vi.mocked(allowance).mockResolvedValue(0n);
-    vi.mocked(approve).mockRejectedValue(new Error("rejected"));
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onUserSigningApprovalError = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("user-signing-approval-error", onUserSigningApprovalError);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(onUserSigningApprovalError).toHaveBeenCalledExactlyOnceWith(
-      expect.any(Error),
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-    expect(simulateContract).not.toHaveBeenCalled();
-  });
-
-  it("should emit 'approve-transaction-reverted' when approval reverts", async function () {
-    mockReadContractFor({ approvalRequired: true });
-    vi.mocked(allowance).mockResolvedValue(0n);
-    vi.mocked(approve).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue({
-      status: "reverted",
-    } as TransactionReceipt);
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onApproveTransactionReverted = vi.fn();
-    const onPreSend = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("approve-transaction-reverted", onApproveTransactionReverted);
-    emitter.on("pre-send", onPreSend);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(onApproveTransactionReverted).toHaveBeenCalledOnce();
-    expect(onPreSend).not.toHaveBeenCalled();
-    expect(simulateContract).not.toHaveBeenCalled();
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'send-failed' when approval receipt fetch fails", async function () {
-    mockReadContractFor({ approvalRequired: true });
-    vi.mocked(allowance).mockResolvedValue(0n);
-    vi.mocked(approve).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockRejectedValue(
-      new Error("receipt error"),
-    );
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onSendFailed = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("send-failed", onSendFailed);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(onSendFailed).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'user-signing-send-error' when send signing fails", async function () {
-    mockReadContractFor({ approvalRequired: false });
-    vi.mocked(simulateContract).mockResolvedValue({ request: {} } as never);
-    vi.mocked(writeContract).mockRejectedValue(new Error("rejected"));
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onPreSend = vi.fn();
-    const onUserSigningSendError = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("pre-send", onPreSend);
-    emitter.on("user-signing-send-error", onUserSigningSendError);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(onPreSend).toHaveBeenCalledOnce();
-    expect(onUserSigningSendError).toHaveBeenCalledExactlyOnceWith(
-      expect.any(Error),
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'send-transaction-reverted' when send transaction reverts", async function () {
-    mockReadContractFor({ approvalRequired: false });
-    vi.mocked(simulateContract).mockResolvedValue({ request: {} } as never);
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue({
-      status: "reverted",
-    } as TransactionReceipt);
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onSendTransactionReverted = vi.fn();
-    const onSendTransactionSucceeded = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("send-transaction-reverted", onSendTransactionReverted);
-    emitter.on("send-transaction-succeeded", onSendTransactionSucceeded);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(onSendTransactionReverted).toHaveBeenCalledOnce();
-    expect(onSendTransactionSucceeded).not.toHaveBeenCalled();
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'send-failed' when send receipt fetch fails", async function () {
-    mockReadContractFor({ approvalRequired: false });
-    vi.mocked(simulateContract).mockResolvedValue({ request: {} } as never);
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockRejectedValue(
-      new Error("receipt error"),
-    );
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onSendFailed = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("send-failed", onSendFailed);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(onSendFailed).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'unexpected-error' when simulateContract throws", async function () {
-    mockReadContractFor({ approvalRequired: false });
-    vi.mocked(simulateContract).mockRejectedValue(new Error("simulate boom"));
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onUnexpectedError = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("unexpected-error", onUnexpectedError);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(onUnexpectedError).toHaveBeenCalledExactlyOnceWith(
-      expect.any(Error),
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'unexpected-error' when approvalRequired read throws", async function () {
-    vi.mocked(readContract).mockRejectedValue(new Error("rpc boom"));
-
-    const { emitter, promise } = send(mockWalletClient, validParameters);
-    const onUnexpectedError = vi.fn();
-    const onSettled = vi.fn();
-    emitter.on("unexpected-error", onUnexpectedError);
-    emitter.on("send-settled", onSettled);
-
-    await promise;
-
-    expect(onUnexpectedError).toHaveBeenCalledExactlyOnceWith(
-      expect.any(Error),
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
   });
 });
