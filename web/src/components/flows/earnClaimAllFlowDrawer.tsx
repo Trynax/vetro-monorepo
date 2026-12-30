@@ -2,7 +2,6 @@ import { Drawer } from "components/base/drawer";
 import { DrawerLoader } from "components/base/drawer/drawerLoader";
 import type { EarnClaimAllEntry } from "flows/meta";
 import { getClaimVaultStatuses } from "flows/status";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { lazyWithReload } from "utils/lazyWithReload";
@@ -24,11 +23,10 @@ export function EarnClaimAllFlowDrawer({ entry }: Props) {
     useFlowDrawer(entry);
   const vaultStatuses = getClaimVaultStatuses(snapshot, vaults.length);
 
-  useCloseOnSuccess({ onClose, success: snapshot.status === "succeeded" });
-
   return (
     <Drawer
       onClose={onClose}
+      success={snapshot.status === "succeeded"}
       title={t("pages.earn.exit-tickets.withdraw-all-progress.title")}
     >
       <Suspense fallback={<DrawerLoader />}>

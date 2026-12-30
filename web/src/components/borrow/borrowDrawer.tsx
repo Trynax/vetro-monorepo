@@ -1,7 +1,6 @@
 import { Drawer } from "components/base/drawer";
 import { DrawerLoader } from "components/base/drawer/drawerLoader";
 import { type Step, stepStatus } from "components/base/verticalStepper";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import { type ComponentProps, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { lazyWithReload } from "utils/lazyWithReload";
@@ -81,7 +80,6 @@ export function BorrowDrawer({
   ...props
 }: Props) {
   const { t } = useTranslation();
-  useCloseOnSuccess({ onClose, success: flowStatus === "borrowed" });
 
   const isError =
     flowStatus === "approve-error" ||
@@ -110,7 +108,11 @@ export function BorrowDrawer({
   }
 
   return (
-    <Drawer onClose={onClose} title={t("pages.borrow.progress.title")}>
+    <Drawer
+      onClose={onClose}
+      success={flowStatus === "borrowed"}
+      title={t("pages.borrow.progress.title")}
+    >
       <Suspense fallback={<DrawerLoader />}>
         <BorrowProgressDrawer
           {...props}

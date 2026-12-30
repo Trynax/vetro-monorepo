@@ -28,7 +28,11 @@ import {
 } from "./anvil";
 import { openVusdPoolDetails, requestWithdraw, stake } from "./earnSeed";
 import { test } from "./fixtures/wallet";
-import { getMainnetToken, waitForBalance } from "./helpers";
+import {
+  expectDrawerToClose,
+  getMainnetToken,
+  waitForBalance,
+} from "./helpers";
 import {
   cancelInWallet,
   mineBlock,
@@ -180,7 +184,7 @@ test("close the mint drawer and reopen it from the counter", async function ({
   await expect(page.getByText("Swap successful")).toBeVisible({
     timeout: CHAIN_TIMEOUT,
   });
-  await expect(drawer).toBeHidden({ timeout: 15_000 });
+  await expectDrawerToClose(drawer);
   await expect(anyCounter(page)).toBeHidden();
   expect(await readBalance(usdc.address)).toBe(usdcBefore - SWAP_AMOUNT);
   expect(await readBalance(vusd.address)).toBeGreaterThan(vusdBefore);
@@ -317,6 +321,7 @@ test("a closed mint continues on another page and the toast shows there", async 
   await expect(page).toHaveURL(/\/earn/);
   expect(await readBalance(usdc.address)).toBe(usdcBefore - SWAP_AMOUNT);
 
+  await expectDrawerToClose(progressDrawer(page));
   await page.getByRole("link", { name: "Swap" }).first().click();
   await expect(page).toHaveURL(/\/swap/);
   await expect(anyCounter(page)).toBeHidden();
@@ -349,7 +354,7 @@ test("a speed up completes the mint with the replacement hash", async function (
     (await getTransactionReceipt(publicClient, { hash: faster })).status,
   ).toBe("success");
 
-  await expect(progressDrawer(page)).toBeHidden({ timeout: 15_000 });
+  await expectDrawerToClose(progressDrawer(page));
   await walletButton(page).click();
   const walletDrawer = page.getByRole("dialog", { name: "Wallet" });
   await expect(walletDrawer.locator(`a[href$="/tx/${faster}"]`)).toBeVisible();
@@ -816,7 +821,7 @@ test("close the stake drawer and reopen it from the counter", async function ({
   await expect(page.getByText("Stake deposit confirmed")).toBeVisible({
     timeout: 60_000,
   });
-  await expect(drawer).toBeHidden({ timeout: 15_000 });
+  await expectDrawerToClose(drawer);
   await expect(anyCounter(page)).toBeHidden();
   expect(walletTxHashes).toHaveLength(2);
   await waitForBalance({
@@ -914,7 +919,7 @@ test("a withdrawal waits for its cooldown, and continues from the wallet drawer 
   await expect(page.getByText("Withdrawal request confirmed")).toBeVisible({
     timeout: CHAIN_TIMEOUT,
   });
-  await expect(withdrawDrawer(page)).toBeHidden({ timeout: 15_000 });
+  await expectDrawerToClose(withdrawDrawer(page));
   // A flow that waits for days is not a transaction in progress.
   await expect(anyCounter(page)).toBeHidden();
 
@@ -948,7 +953,7 @@ test("a withdrawal waits for its cooldown, and continues from the wallet drawer 
   await expect(page.getByText("Withdrawal complete")).toBeVisible({
     timeout: CHAIN_TIMEOUT,
   });
-  await expect(drawer).toBeHidden({ timeout: 15_000 });
+  await expectDrawerToClose(drawer);
   expect(walletTxHashes).toHaveLength(2);
   expect(
     await getActiveRequestIds(publicClient, {

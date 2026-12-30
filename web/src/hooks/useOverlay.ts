@@ -66,11 +66,15 @@ export function useOverlay<T extends HTMLElement>(onClose: VoidFunction) {
   const ref = useRef<T>(null);
   const isTopmost = useOverlayLayer({ isActive: true, ref });
 
+  function close() {
+    setIsOpen(false);
+  }
+
   function handleClose() {
     if (accountModalOpen || chainModalOpen || connectModalOpen) {
       return;
     }
-    setIsOpen(false);
+    close();
   }
 
   function handleDismiss() {
@@ -102,5 +106,5 @@ export function useOverlay<T extends HTMLElement>(onClose: VoidFunction) {
     }
   }
 
-  return { handleClose, handleTransitionEnd, isOpen, ref };
+  return { close, handleClose, handleTransitionEnd, isOpen, ref };
 }

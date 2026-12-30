@@ -36,7 +36,11 @@ import {
   stake,
 } from "./earnSeed";
 import { test } from "./fixtures/wallet";
-import { getMainnetToken, waitForBalance } from "./helpers";
+import {
+  expectDrawerToClose,
+  getMainnetToken,
+  waitForBalance,
+} from "./helpers";
 
 const vusd = getMainnetToken("VUSD");
 const sVusd = getMainnetToken("sVUSD");
@@ -170,9 +174,9 @@ test("deposit VUSD into the Earn pool", async function ({
   });
   expect(svusdAfter - svusdBefore).toBe(svusdMinted);
 
-  await expect(
+  await expectDrawerToClose(
     page.getByRole("heading", { name: "Deposit in progress" }),
-  ).toBeHidden({ timeout: 15_000 });
+  );
 
   await expectPositionShares({ page, shares: svusdAfter });
 
@@ -344,9 +348,9 @@ test("withdraw VUSD from the Earn pool (two-step cooldown exit)", async function
   });
 
   // The progress drawer auto-closes ~2s after success.
-  await expect(
+  await expectDrawerToClose(
     page.getByRole("heading", { name: "Withdrawal in progress" }),
-  ).toBeHidden({ timeout: 15_000 });
+  );
 
   // Read the request tx: WithdrawRequested carries the requestId, the locked
   // shares/assets, and the on-chain claimableAt. This is the same event
@@ -446,7 +450,7 @@ test("withdraw VUSD from the Earn pool (two-step cooldown exit)", async function
   await expect(page.getByText("Withdrawal complete")).toBeVisible({
     timeout: 40_000,
   });
-  await expect(withdrawDrawer).toBeHidden({ timeout: 15_000 });
+  await expectDrawerToClose(withdrawDrawer);
   expect(await readSavedFlowStatuses(page)).toEqual([]);
 
   // Confirm the payout against the claim tx itself: sum the VUSD transferred to
@@ -847,9 +851,9 @@ test("withdraw all the ready exit tickets", async function ({
     }),
   ).toEqual([]);
 
-  await expect(
+  await expectDrawerToClose(
     page.getByRole("heading", { name: "Withdrawing all exit tickets" }),
-  ).toBeHidden({ timeout: 15_000 });
+  );
 
   await expect(exitTickets.getByText("Withdrawn")).toHaveCount(3);
   await expect(exitTickets.getByText("Cooldown in progress")).toHaveCount(1);

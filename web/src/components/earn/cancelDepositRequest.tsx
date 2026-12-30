@@ -5,14 +5,13 @@ import { Toast } from "components/base/toast";
 import type { TransactionStep } from "components/earn/transactionProgressDrawer";
 import { GeoRestrictedButton } from "components/geoRestrictedButton";
 import { useActivityTracking } from "hooks/useActivityTracking";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import {
   type CancelDepositRequestEmitter,
   useCancelDepositRequest,
 } from "pages/earn/hooks/targetYieldPool/useCancelDepositRequest";
 import { useCancelDepositRequestFees } from "pages/earn/hooks/targetYieldPool/useCancelDepositRequestFees";
 import { useDepositRequest } from "pages/earn/hooks/targetYieldPool/useDepositRequest";
-import { Suspense, useCallback, useState } from "react";
+import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { lazyWithReload } from "utils/lazyWithReload";
 import { formatAmount } from "utils/token";
@@ -38,7 +37,6 @@ export const CancelDepositRequest = function ({
   const amount = data?.amount ?? 0n;
   const canCancel = !!data?.canCancel;
   const [cancelStep, setCancelStep] = useState<TransactionStep>("idle");
-  const [requestCloseDrawer, setRequestCloseDrawer] = useState(false);
   const [showToast, setShowToast] = useState(false);
   const [submitted, setSubmitted] = useState<{ assets: bigint } | null>(null);
 
@@ -93,13 +91,6 @@ export const CancelDepositRequest = function ({
     stakingVaultAddress,
   });
 
-  const startCloseDrawer = useCallback(() => setRequestCloseDrawer(true), []);
-
-  useCloseOnSuccess({
-    onClose: startCloseDrawer,
-    success: submitted !== null && cancelStep === "completed",
-  });
-
   const cancel = function () {
     setCancelStep("idle");
     cancelDepositRequestMutation.mutate(undefined, { onError: handleFailed });
@@ -114,7 +105,6 @@ export const CancelDepositRequest = function ({
   };
 
   const handleCloseDrawer = function () {
-    setRequestCloseDrawer(false);
     setSubmitted(null);
   };
 
@@ -131,7 +121,7 @@ export const CancelDepositRequest = function ({
       {submitted ? (
         <Drawer
           onClose={handleCloseDrawer}
-          requestClose={requestCloseDrawer}
+          success={cancelStep === "completed"}
           title={t("pages.earn.fixed-term.cancel-deposit-in-progress")}
         >
           <Suspense fallback={<DrawerLoader />}>

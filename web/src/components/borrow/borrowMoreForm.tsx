@@ -30,7 +30,6 @@ import { usePositionInfo } from "hooks/borrow/usePositionInfo";
 import { useActivityTracking } from "hooks/useActivityTracking";
 import { useAmount } from "hooks/useAmount";
 import { useAnimatedVisibility } from "hooks/useAnimatedVisibility";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import { mainnet } from "networks/mainnet";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -183,11 +182,10 @@ function StepperOverlay({
 
 type Props = {
   market: MarketData;
-  onClose: VoidFunction;
   onSuccess: (toast: ToastContent) => void;
 };
 
-export function BorrowMoreForm({ market, onClose, onSuccess }: Props) {
+export function BorrowMoreForm({ market, onSuccess }: Props) {
   const { t } = useTranslation();
 
   const [borrowInput, onBorrowChange] = useAmount();
@@ -196,11 +194,6 @@ export function BorrowMoreForm({ market, onClose, onSuccess }: Props) {
   const isActive = flowStatus !== "idle";
   const isError = flowStatus === "borrow-error";
   const { show: showStepper } = useAnimatedVisibility(isActive);
-
-  useCloseOnSuccess({
-    onClose,
-    success: flowStatus === "borrowed",
-  });
 
   const { collateralToken, loanToken, marketId } = market;
 
@@ -338,7 +331,11 @@ export function BorrowMoreForm({ market, onClose, onSuccess }: Props) {
 
   return (
     <div className="flex flex-1 flex-col overflow-y-auto">
-      <form className="flex flex-col bg-white" onSubmit={handleSubmit}>
+      <form
+        className="flex flex-col bg-white"
+        inert={isActive}
+        onSubmit={handleSubmit}
+      >
         <div className="flex flex-col gap-1 border-t border-gray-200 p-6">
           <TokenInput
             balance={
