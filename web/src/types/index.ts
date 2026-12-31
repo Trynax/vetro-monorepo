@@ -7,7 +7,6 @@ export type TokenWithGateway = Token & { gatewayAddress: Address };
 
 export type BridgeableToken = Token & {
   oftAdapterAddress?: Address;
-  sharedDecimals: number;
 };
 
 // Raw response shape from GET /analytics/treasury.
@@ -32,6 +31,18 @@ type TvlHistoryToken = {
   tokenAddress: Address;
   unitPrice: string | null;
   withdrawable: string;
+};
+
+type Revenue = {
+  mintFees: string;
+  redeemFees: string;
+  strategyLosses: string;
+  strategyProfit: string;
+};
+
+export type RevenueHistory = {
+  total: Revenue;
+  weeks: (Revenue & { timestamp: number })[];
 };
 
 export type TvlHistoryEntry = {

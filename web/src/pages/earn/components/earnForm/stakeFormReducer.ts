@@ -9,26 +9,16 @@ export type DepositStep =
   | "depositing"
   | "idle";
 
-export type WithdrawStep =
-  | "completed"
-  | "failed"
-  | "idle"
-  | "request-failed"
-  | "requesting"
-  | "withdrawing";
-
 type StakeFormState = {
   approvalCompleted: boolean;
   approve10x: boolean;
   depositStep: DepositStep;
   inputValue: string;
-  withdrawStep: WithdrawStep;
 };
 
 type StakeFormAction =
   | { payload: DepositStep; type: "SET_DEPOSIT_STEP" }
   | { payload: string; type: "SET_INPUT_VALUE" }
-  | { payload: WithdrawStep; type: "SET_WITHDRAW_STEP" }
   | { type: "RESET_STEPS" }
   | { type: "TOGGLE_APPROVE_10X" };
 
@@ -37,7 +27,6 @@ export const initialStakeFormState: StakeFormState = {
   approve10x: false,
   depositStep: "idle",
   inputValue: "0",
-  withdrawStep: "idle",
 };
 
 export function stakeFormReducer(
@@ -50,7 +39,6 @@ export function stakeFormReducer(
         ...state,
         approvalCompleted: false,
         depositStep: "idle",
-        withdrawStep: "idle",
       };
     case "SET_DEPOSIT_STEP":
       return {
@@ -66,8 +54,6 @@ export function stakeFormReducer(
       }
       return { ...state, inputValue: result.value };
     }
-    case "SET_WITHDRAW_STEP":
-      return { ...state, withdrawStep: action.payload };
     case "TOGGLE_APPROVE_10X":
       return { ...state, approve10x: !state.approve10x };
     default:

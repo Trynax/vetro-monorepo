@@ -13,22 +13,28 @@ const WalletDrawerContent = lazyWithReload(() =>
 );
 
 type Props = {
-  onClose: VoidFunction;
+  onClose: (flowId?: string) => void;
 };
 
 export function WalletDrawer({ onClose }: Props) {
   const [requestClose, setRequestClose] = useState(false);
+  const [selectedFlowId, setSelectedFlowId] = useState<string>();
   const { t } = useTranslation();
 
   function close() {
     setRequestClose(true);
   }
 
+  function selectFlow(flowId: string) {
+    setSelectedFlowId(flowId);
+    close();
+  }
+
   return (
-    <WalletDrawerContext.Provider value={{ close }}>
+    <WalletDrawerContext.Provider value={{ close, selectFlow }}>
       <Drawer
         ariaLabel={t("pages.wallet.title")}
-        onClose={onClose}
+        onClose={() => onClose(selectedFlowId)}
         requestClose={requestClose}
       >
         <Suspense fallback={<DrawerLoader />}>

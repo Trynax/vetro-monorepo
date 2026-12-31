@@ -9,6 +9,7 @@ import {
   runCliRaw,
   swapAmount,
   usdc,
+  usdt,
   vusd,
 } from "./helpers.ts";
 
@@ -78,6 +79,16 @@ describe("swap preview-mint", function () {
     expect(exitCode).toBe(1);
     expect(JSON.parse(stderr).error).toBe(
       `Amount has more decimals than "${usdc.symbol}" supports: ${usdc.decimals}`,
+    );
+  });
+
+  it("rejects an amount that would mint zero", async function () {
+    const { exitCode, stderr } = await runCliRaw(
+      previewMintOnFork(["--from", usdt.symbol, "--amount", "0.000001"]),
+    );
+    expect(exitCode).toBe(1);
+    expect(JSON.parse(stderr).error).toBe(
+      `Amount is too small to mint from "${usdt.symbol}": it mints 0`,
     );
   });
 

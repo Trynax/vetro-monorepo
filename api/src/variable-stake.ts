@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/cloudflare";
 import { createMainnetClient } from "@vetro-protocol/core";
 import { stakingVaultAddresses } from "@vetro-protocol/earn";
 import {
@@ -123,8 +124,10 @@ export async function getApyForVault({
 }
 
 export async function getApyByVault({
+  onDropped,
   readApy,
 }: {
+  onDropped?: () => void;
   readApy: (vaultAddress: Address) => Promise<{ apy: number }>;
 }) {
   const results = await Promise.allSettled(
@@ -140,6 +143,16 @@ export async function getApyByVault({
         : [],
     ),
   ) as Record<Address, { apy: number }>;
+  const dropped = results.filter(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (dropped.length > 0) {
+    for (const result of dropped) {
+      Sentry.captureException(result.reason);
+      console.warn(`Failed to read a staking vault APY: ${result.reason}`);
+    }
+    onDropped?.();
+  }
   if (Object.keys(data).length === 0) {
     throw new Error("Staking vault APYs are not available");
   }

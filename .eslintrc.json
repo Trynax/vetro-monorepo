@@ -231,6 +231,10 @@
         "no-restricted-syntax": [
           "error",
           {
+            "message": "Export functions as declarations (`export function x()`).",
+            "selector": "ExportNamedDeclaration > VariableDeclaration > VariableDeclarator > FunctionExpression"
+          },
+          {
             "message": "Use an object parameter for functions that take 3 or more parameters.",
             "selector": "FunctionDeclaration[params.length>=3]"
           },

@@ -19,7 +19,7 @@ export type CostBasisEvent =
     }
   | { kind: "TRANSFER_OUT"; share: string; value: string };
 
-type Position = { costBasis: bigint; shares: bigint };
+type Position = { costBasis: bigint | null; shares: bigint };
 
 export const WAD_DECIMALS = 18;
 const WAD = 10n ** BigInt(WAD_DECIMALS);
@@ -34,11 +34,14 @@ const acquire = ({
   position,
   shares,
 }: {
-  cost: bigint;
+  cost: bigint | null;
   position: Position;
   shares: bigint;
 }) => ({
-  costBasis: position.costBasis + cost,
+  costBasis:
+    position.costBasis === null || cost === null
+      ? null
+      : position.costBasis + cost,
   shares: position.shares + shares,
 });
 
@@ -48,7 +51,9 @@ function dispose({ position, shares }: { position: Position; shares: bigint }) {
   }
   return {
     costBasis:
-      (position.costBasis * (position.shares - shares)) / position.shares,
+      position.costBasis === null
+        ? null
+        : (position.costBasis * (position.shares - shares)) / position.shares,
     shares: position.shares - shares,
   };
 }
@@ -66,7 +71,7 @@ function priceDeposit({
   staked: string | null;
 }) {
   if (staked === null) {
-    return 0n;
+    return null;
   }
   const cost = BigInt(staked) * WAD;
   if (sharesMinted === null || BigInt(sharesMinted) === 0n) {
@@ -93,7 +98,7 @@ function applyEvent({
     return acquire({
       cost:
         event.rate === null
-          ? 0n
+          ? null
           : priceTransferIn({ rate: event.rate, value: event.value }),
       position,
       shares: BigInt(event.value),

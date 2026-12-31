@@ -1,6 +1,6 @@
 {
   "name": "@vetro-protocol/bridge",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Vetro Protocol bridge actions for viem (LayerZero V2 OFT).",
   "license": "MIT",
   "files": [
@@ -26,17 +26,13 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },
-  "dependencies": {
-    "to-promise-event": "1.0.0",
-    "viem-erc20": "2.2.1"
-  },
   "devDependencies": {
     "@tsconfig/node24": "24.0.4",
     "@types/node": "24.1.0",
     "@vetro-protocol/core": "workspace:*",
     "@vitest/coverage-v8": "5.0.5",
     "typescript": "5.9.3",
-    "viem": "2.44.4",
+    "viem": "2.58.4",
     "vitest": "5.0.5"
   },
   "peerDependencies": {

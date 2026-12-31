@@ -18,6 +18,7 @@ export * from "./wallet/claimWithdrawBatch.ts";
 export * from "./wallet/deposit.ts";
 export * from "./wallet/requestRedeem.ts";
 export * from "./wallet/requestWithdraw.ts";
+export * from "./wallet/withdraw.ts";
 
 export {
   encodeDepositData as encodeDeposit,

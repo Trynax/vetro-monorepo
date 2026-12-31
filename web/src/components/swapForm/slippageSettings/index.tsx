@@ -1,5 +1,6 @@
 import { useOnClickOutside } from "@hemilabs/react-hooks/useOnClickOutside";
 import { useOnKeyUp } from "@hemilabs/react-hooks/useOnKeyUp";
+import { DEFAULT_SLIPPAGE } from "@vetro-protocol/core";
 import { ButtonIcon } from "components/base/button";
 import { ToggleButton } from "components/base/toggleButton";
 import { ExclamationTriangleIcon } from "components/icons/exclamationTriangleIcon";
@@ -14,11 +15,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  DEFAULT_SLIPPAGE,
-  isHighSlippage,
-  sanitizeSlippage,
-} from "utils/slippage";
+import { isHighSlippage, sanitizeSlippage } from "utils/slippage";
 
 import { HighSlippageModal } from "./highSlippageModal";
 
@@ -127,7 +124,7 @@ function SlippagePanel({
               inputMode="decimal"
               onChange={(e) => onInputChange(e.target.value)}
               onKeyDown={onInputKeyDown}
-              placeholder="0"
+              placeholder={String(DEFAULT_SLIPPAGE)}
               ref={inputRef}
               value={isAuto ? "" : draft}
             />

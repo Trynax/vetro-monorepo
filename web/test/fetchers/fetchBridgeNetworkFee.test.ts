@@ -1,7 +1,8 @@
 import { estimateFeesQueryOptions } from "@hemilabs/react-hooks/useEstimateFees";
 import { tokenBalanceQueryKey } from "@hemilabs/react-hooks/useTokenBalance";
-import { approvalRequired } from "@vetro-protocol/bridge/actions";
+import { approvalRequired, encodeSend } from "@vetro-protocol/bridge/actions";
 import { previewBridgeQueryKey } from "hooks/usePreviewBridge";
+import { quoteOftQueryKey } from "hooks/useQuoteOft";
 import { tokenPricesOptions } from "hooks/useTokenPrices";
 import type { BridgeableToken } from "types";
 import { createErc20SpendStateOverride } from "utils/erc20StateOverride";
@@ -66,10 +67,18 @@ describe("fetchBridgeNetworkFee", function () {
   } as BridgeableToken;
 
   function createPrepopulatedQueryClient({
+    amountReceived = 99n,
+    amountSent = amountReceived,
     balance = 1000n,
     chainId = sourceChainId,
     nativeFee = 5n,
-  }: { balance?: bigint; chainId?: number; nativeFee?: bigint } = {}) {
+  }: {
+    amountReceived?: bigint;
+    amountSent?: bigint;
+    balance?: bigint;
+    chainId?: number;
+    nativeFee?: bigint;
+  } = {}) {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(
       tokenBalanceQueryKey({ address: zeroAddress, chainId }, mockOwner),
@@ -84,6 +93,15 @@ describe("fetchBridgeNetworkFee", function () {
         sourceChainId: chainId,
       }),
       { lzTokenFee: 0n, nativeFee },
+    );
+    queryClient.setQueryData(
+      quoteOftQueryKey({
+        amount: 100n,
+        destinationChainId,
+        oftAddress,
+        sourceChainId: chainId,
+      }),
+      { amountReceived, amountSent },
     );
     return queryClient;
   }
@@ -109,7 +127,7 @@ describe("fetchBridgeNetworkFee", function () {
     const approvalGas = 46_000n;
     const sendGas = 250_000n;
     const networkFeeWei = parseEther("0.01");
-    const queryClient = createPrepopulatedQueryClient();
+    const queryClient = createPrepopulatedQueryClient({ amountSent: 98n });
 
     vi.mocked(approvalRequired).mockResolvedValue(true);
     vi.mocked(estimateApprovalGasUnits).mockResolvedValue(approvalGas);
@@ -134,7 +152,9 @@ describe("fetchBridgeNetworkFee", function () {
 
     // 0.01 ETH * $2000 = $20
     expect(result).toBeCloseTo(20);
-    expect(estimateApprovalGasUnits).toHaveBeenCalledOnce();
+    expect(estimateApprovalGasUnits).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ amount: 98n, approveAmount: 100n }),
+    );
     expect(estimateFeesQueryOptions).toHaveBeenCalledWith(
       expect.objectContaining({ gasUnits: approvalGas + sendGas }),
     );
@@ -172,9 +192,13 @@ describe("fetchBridgeNetworkFee", function () {
     );
   });
 
-  it("forwards the LayerZero native fee as the send tx value", async function () {
+  it("builds the send tx from the LayerZero fee and the OFT-quoted received amount", async function () {
+    const amountReceived = 97n;
     const nativeFee = 12_345n;
-    const queryClient = createPrepopulatedQueryClient({ nativeFee });
+    const queryClient = createPrepopulatedQueryClient({
+      amountReceived,
+      nativeFee,
+    });
 
     vi.mocked(approvalRequired).mockResolvedValue(false);
     vi.mocked(estimateGas).mockResolvedValue(180_000n);
@@ -196,6 +220,13 @@ describe("fetchBridgeNetworkFee", function () {
       sourceToken: mockToken,
     });
 
+    expect(encodeSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 100n,
+        fee: { lzTokenFee: 0n, nativeFee },
+        minAmount: amountReceived,
+      }),
+    );
     expect(estimateGas).toHaveBeenCalledWith(
       mockClient,
       expect.objectContaining({ to: oftAddress, value: nativeFee }),

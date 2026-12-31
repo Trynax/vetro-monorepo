@@ -1,10 +1,7 @@
-import { wrapReactRouterRouting } from "@sentry/react/react-router";
 import { useUnsupportedLanguageRedirect } from "i18n/config";
 import { detectLanguage } from "i18n/language";
 import { type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
-
-const SentryRoutes = wrapReactRouterRouting(Routes);
 
 type Props = {
   languageRoutes: ReactNode;
@@ -34,11 +31,11 @@ const LanguageRoute = function ({ languageRoutes }: Props) {
 };
 
 export const LanguageRouting = ({ languageRoutes }: Props) => (
-  <SentryRoutes>
+  <Routes>
     <Route element={<PreferredLanguageSwapRedirect />} path="/" />
     <Route
       element={<LanguageRoute languageRoutes={languageRoutes} />}
       path="/:lang/*"
     />
-  </SentryRoutes>
+  </Routes>
 );

@@ -5,7 +5,7 @@ import { readContract } from "viem/actions";
 import { hemiEarnRouterAbi } from "../../abi/hemiEarnRouterAbi.ts";
 import { hemiEarnRouterAddress } from "../../constants.ts";
 
-export const quoteRedeem = async function (
+export async function quoteRedeem(
   client: Client,
   {
     address = hemiEarnRouterAddress,
@@ -44,4 +44,4 @@ export const quoteRedeem = async function (
     args: [asset, shares, callbackFee, isInstant],
     functionName: "quoteRedeem",
   });
-};
+}

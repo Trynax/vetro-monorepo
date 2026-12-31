@@ -6,6 +6,25 @@ import {
 import { withdrawalDelayOptions } from "hooks/useWithdrawalDelay";
 import type { Address, Client } from "viem";
 
+export const isInstantRedeem = async function ({
+  account,
+  client,
+  gatewayAddress,
+}: {
+  account: Address;
+  client: Client;
+  gatewayAddress: Address;
+}) {
+  const [delayEnabled, isWhitelisted] = await Promise.all([
+    getWithdrawalDelayEnabled(client, { address: gatewayAddress }),
+    isInstantRedeemWhitelisted(client, {
+      account,
+      address: gatewayAddress,
+    }),
+  ]);
+  return !delayEnabled || isWhitelisted;
+};
+
 export const fetchRedeemDelay = async function ({
   account,
   client,
@@ -17,15 +36,7 @@ export const fetchRedeemDelay = async function ({
   gatewayAddress: Address;
   queryClient: QueryClient;
 }) {
-  const [delayEnabled, isWhitelisted] = await Promise.all([
-    getWithdrawalDelayEnabled(client, { address: gatewayAddress }),
-    isInstantRedeemWhitelisted(client, {
-      account,
-      address: gatewayAddress,
-    }),
-  ]);
-
-  if (!delayEnabled || isWhitelisted) {
+  if (await isInstantRedeem({ account, client, gatewayAddress })) {
     return 0n;
   }
 

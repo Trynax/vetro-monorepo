@@ -3,35 +3,12 @@
 /// <reference types="@cloudflare/workers-types" />
 
 import { restrictedCountries } from "@vetro-protocol/core";
-import { allChains } from "networks";
+import { connectOrigins } from "utils/connectOrigins";
 import { getCanonicalUrl, getUrlOrigin } from "utils/url";
 
 type Env = {
   ASSETS: Fetcher;
 };
-
-// Extract unique RPC URLs
-const rpcUrls = allChains.flatMap((chain) => chain.rpcUrls.default.http);
-
-// WalletConnect / Reown AppKit + Coinbase Wallet endpoints.
-// https://docs.reown.com/advanced/security/content-security-policy
-const walletConnectUrls = [
-  "https://rpc.walletconnect.com",
-  "https://rpc.walletconnect.org",
-  "https://relay.walletconnect.com",
-  "https://relay.walletconnect.org",
-  "wss://relay.walletconnect.com",
-  "wss://relay.walletconnect.org",
-  "https://pulse.walletconnect.com",
-  "https://pulse.walletconnect.org",
-  "https://api.web3modal.com",
-  "https://api.web3modal.org",
-  "https://keys.walletconnect.com",
-  "https://keys.walletconnect.org",
-  "wss://www.walletlink.org",
-  "https://cca-lite.coinbase.com",
-  "https://keys.coinbase.com",
-];
 
 // CSP img-src values required for WalletConnect / Reown Appkit.
 // https://docs.reown.com/advanced/security/content-security-policy
@@ -56,23 +33,8 @@ const walletFrameSrc = [
 
 const analyticsOrigin = getUrlOrigin(import.meta.env.VITE_ANALYTICS_URL);
 
-const allUrls: (string | undefined)[] = [
-  import.meta.env.VITE_PORTAL_API_URL,
-  import.meta.env.VITE_VETRO_API_URL,
-  ...rpcUrls,
-  ...walletConnectUrls,
-  import.meta.env.VITE_SENTRY_DSN,
-  import.meta.env.VITE_ANALYTICS_URL,
-  "https://cloudflareinsights.com", // Cloudflare Web Beacon analytics.
-];
-
 // Build connect-src dynamically from env vars baked in at build time.
-const connectSrc = [
-  "'self'",
-  ...allUrls.map(getUrlOrigin).filter(Boolean),
-].join(" ");
-
-const workerSrc = import.meta.env.VITE_SENTRY_DSN ? "blob:" : "'none'";
+const connectSrc = ["'self'", ...connectOrigins].join(" ");
 
 // Production CSP is strict and includes a nonce. In dev mode, Vite injects an
 // inline React Fast Refresh preamble script, so 'unsafe-inline' is required
@@ -166,7 +128,7 @@ const buildCsp = (nonce: string) =>
     `script-src ${buildScriptSrc(nonce)}`,
     // Tailwind v4 injects styles via a <style> tag, so 'unsafe-inline' is needed.
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    `worker-src ${workerSrc}`,
+    "worker-src 'none'",
     "upgrade-insecure-requests",
   ].join("; ");
 

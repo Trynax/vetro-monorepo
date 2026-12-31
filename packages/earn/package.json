@@ -1,6 +1,6 @@
 {
   "name": "@vetro-protocol/earn",
-  "version": "1.2.1",
+  "version": "2.0.0",
   "description": "Vetro Protocol staking-vault actions for viem.",
   "license": "MIT",
   "files": [
@@ -27,7 +27,6 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "to-promise-event": "1.0.0",
     "viem-erc20": "2.2.1",
     "viem-erc4626": "1.2.0"
   },
@@ -37,7 +36,7 @@
     "@vetro-protocol/core": "workspace:*",
     "@vitest/coverage-v8": "5.0.5",
     "typescript": "5.9.3",
-    "viem": "2.44.4",
+    "viem": "2.58.4",
     "vitest": "5.0.5"
   },
   "peerDependencies": {

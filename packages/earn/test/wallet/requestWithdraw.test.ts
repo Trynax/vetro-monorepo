@@ -1,305 +1,140 @@
 import {
   type Address,
-  type TransactionReceipt,
-  type WalletClient,
+  type Client,
+  decodeFunctionData,
   zeroAddress,
-  zeroHash,
 } from "viem";
-import { waitForTransactionReceipt, writeContract } from "viem/actions";
+import { writeContract } from "viem/actions";
 import { sepolia } from "viem/chains";
 import { describe, expect, it, vi } from "vitest";
 
-import { requestWithdraw } from "../../src/actions/wallet/requestWithdraw.ts";
-import { stakingVaultAddresses } from "../../src/stakingVaultAddresses.ts";
+import { stakingVaultAbi } from "../../src/abi/stakingVaultAbi.ts";
+import { getCooldownEnabled } from "../../src/actions/public/getCooldownEnabled.ts";
+import {
+  checkRequestWithdraw,
+  encodeRequestWithdraw,
+  requestWithdraw,
+  validateRequestWithdraw,
+} from "../../src/actions/wallet/requestWithdraw.ts";
 
+vi.mock("../../src/actions/public/getCooldownEnabled.ts", () => ({
+  getCooldownEnabled: vi.fn(),
+}));
 vi.mock("viem/actions", () => ({
-  waitForTransactionReceipt: vi.fn(),
   writeContract: vi.fn(),
 }));
 
-const mockWalletClient = {
-  account: {
-    address: "0x1111111111111111111111111111111111111111" as Address,
-  },
-  chain: sepolia,
-} as unknown as WalletClient;
-
-const validParameters = {
-  assets: BigInt(1000),
-  owner: "0x2222222222222222222222222222222222222222" as Address,
-  vaultAddress: stakingVaultAddresses[0],
+const account = {
+  address: "0x1111111111111111111111111111111111111111" as Address,
+  type: "json-rpc" as const,
 };
 
+const client = { account, chain: sepolia } as unknown as Client;
+
+const params = {
+  address: "0x3333333333333333333333333333333333333333" as Address,
+  assets: 1000n,
+  owner: "0x2222222222222222222222222222222222222222" as Address,
+};
+
+const hash = `0x${"ab".repeat(32)}` as const;
+
+describe("validateRequestWithdraw", function () {
+  it("returns undefined for valid params", function () {
+    expect(validateRequestWithdraw(params)).toBeUndefined();
+  });
+
+  it.each([
+    [{ address: "0xinvalid" as Address }, "Invalid StakingVault address"],
+    [{ address: zeroAddress }, "Invalid StakingVault address"],
+    [{ owner: "0xinvalid" as Address }, "Invalid owner address"],
+    [{ owner: zeroAddress }, "Owner address cannot be zero address"],
+    [{ assets: 1000 as unknown as bigint }, "Assets must be a bigint"],
+    [{ assets: 0n }, "Assets must be greater than 0"],
+    [{ assets: -1n }, "Assets must be greater than 0"],
+  ])("returns the reason for %o", function (change, reason) {
+    expect(validateRequestWithdraw({ ...params, ...change })).toBe(reason);
+  });
+});
+
+describe("checkRequestWithdraw", function () {
+  it("returns the validation reason and reads nothing", async function () {
+    await expect(
+      checkRequestWithdraw(client, { ...params, assets: 0n }),
+    ).resolves.toBe("Assets must be greater than 0");
+    expect(getCooldownEnabled).not.toHaveBeenCalled();
+  });
+
+  it("reads the cooldown flag of the staking vault", async function () {
+    vi.mocked(getCooldownEnabled).mockResolvedValue(true);
+
+    await expect(checkRequestWithdraw(client, params)).resolves.toBeUndefined();
+
+    expect(getCooldownEnabled).toHaveBeenCalledExactlyOnceWith(client, {
+      address: params.address,
+    });
+  });
+
+  it("returns the reason when the cooldown is not enabled", async function () {
+    vi.mocked(getCooldownEnabled).mockResolvedValue(false);
+
+    await expect(checkRequestWithdraw(client, params)).resolves.toBe(
+      "Cooldown is not enabled",
+    );
+  });
+});
+
 describe("requestWithdraw", function () {
-  it("should emit 'request-withdraw-failed-validation' if client is not defined", async function () {
-    const { emitter, promise } = requestWithdraw(
-      // @ts-expect-error - Testing invalid input
-      undefined,
-      validParameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-withdraw-failed-validation", onFailedValidation);
-    emitter.on("request-withdraw-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Client is not defined",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
+  it("rejects when the client has no account", async function () {
+    await expect(
+      requestWithdraw({ chain: sepolia } as unknown as Client, params),
+    ).rejects.toThrow("Client must have an account");
+    expect(writeContract).not.toHaveBeenCalled();
   });
 
-  it("should emit 'request-withdraw-failed-validation' if client.account is not defined", async function () {
-    const clientWithoutAccount = {
+  it("rejects when the client has no chain", async function () {
+    await expect(
+      requestWithdraw({ account } as unknown as Client, params),
+    ).rejects.toThrow("Chain is not defined on wallet client");
+    expect(writeContract).not.toHaveBeenCalled();
+  });
+
+  it("rejects with the validation reason", async function () {
+    await expect(
+      requestWithdraw(client, { ...params, owner: zeroAddress }),
+    ).rejects.toThrow("Owner address cannot be zero address");
+    expect(writeContract).not.toHaveBeenCalled();
+  });
+
+  it("calls writeContract one time and returns the hash", async function () {
+    vi.mocked(writeContract).mockResolvedValue(hash);
+
+    await expect(requestWithdraw(client, params)).resolves.toBe(hash);
+
+    expect(writeContract).toHaveBeenCalledExactlyOnceWith(client, {
+      abi: stakingVaultAbi,
+      account,
+      address: params.address,
+      args: [1000n, params.owner],
       chain: sepolia,
-    } as unknown as WalletClient;
-
-    const { emitter, promise } = requestWithdraw(
-      clientWithoutAccount,
-      validParameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-withdraw-failed-validation", onFailedValidation);
-    emitter.on("request-withdraw-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Client must have an account",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
+      functionName: "requestWithdraw",
+    });
   });
 
-  it("should emit 'request-withdraw-failed-validation' when client chain is not defined", async function () {
-    const clientWithoutChain = {
-      account: mockWalletClient.account,
-    } as WalletClient;
+  it("rejects with the error of writeContract", async function () {
+    const error = new Error("execution reverted");
+    vi.mocked(writeContract).mockRejectedValue(error);
 
-    const { emitter, promise } = requestWithdraw(
-      clientWithoutChain,
-      validParameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-withdraw-failed-validation", onFailedValidation);
-    emitter.on("request-withdraw-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Chain is not defined on wallet client",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
+    await expect(requestWithdraw(client, params)).rejects.toBe(error);
   });
+});
 
-  it("should emit 'request-withdraw-failed-validation' if vault address is invalid", async function () {
-    const parameters = {
-      ...validParameters,
-      vaultAddress: zeroAddress,
-    };
-
-    const { emitter, promise } = requestWithdraw(mockWalletClient, parameters);
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-withdraw-failed-validation", onFailedValidation);
-    emitter.on("request-withdraw-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Invalid StakingVault address",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'request-withdraw-failed-validation' if owner address is not valid", async function () {
-    const parameters = {
-      ...validParameters,
-      owner: "invalid_owner",
-    };
-
-    const { emitter, promise } = requestWithdraw(
-      mockWalletClient,
-      // @ts-expect-error - Testing invalid input
-      parameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-withdraw-failed-validation", onFailedValidation);
-    emitter.on("request-withdraw-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Invalid owner address",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'request-withdraw-failed-validation' if owner address is zero address", async function () {
-    const parameters = {
-      ...validParameters,
-      owner: zeroAddress,
-    };
-
-    const { emitter, promise } = requestWithdraw(mockWalletClient, parameters);
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-withdraw-failed-validation", onFailedValidation);
-    emitter.on("request-withdraw-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Owner address cannot be zero address",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'request-withdraw-failed-validation' if assets is not a bigint", async function () {
-    const parameters = { ...validParameters, assets: 1000 };
-
-    const { emitter, promise } = requestWithdraw(
-      mockWalletClient,
-      // @ts-expect-error - Testing invalid input
-      parameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-withdraw-failed-validation", onFailedValidation);
-    emitter.on("request-withdraw-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Assets must be a bigint",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'request-withdraw-failed-validation' if assets is zero", async function () {
-    const parameters = { ...validParameters, assets: BigInt(0) };
-
-    const { emitter, promise } = requestWithdraw(mockWalletClient, parameters);
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-withdraw-failed-validation", onFailedValidation);
-    emitter.on("request-withdraw-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Assets must be greater than 0",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit success events when request withdraw succeeds", async function () {
-    const receipt = {
-      status: "success",
-    } as TransactionReceipt;
-
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue(receipt);
-
-    const { emitter, promise } = requestWithdraw(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onPreRequestWithdraw = vi.fn();
-    const onUserSignedRequestWithdraw = vi.fn();
-    const onTransactionSucceeded = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("pre-request-withdraw", onPreRequestWithdraw);
-    emitter.on("user-signed-request-withdraw", onUserSignedRequestWithdraw);
-    emitter.on(
-      "request-withdraw-transaction-succeeded",
-      onTransactionSucceeded,
-    );
-    emitter.on("request-withdraw-settled", onSettled);
-
-    await promise;
-
-    expect(onPreRequestWithdraw).toHaveBeenCalledOnce();
-    expect(onUserSignedRequestWithdraw).toHaveBeenCalledExactlyOnceWith(
-      zeroHash,
-    );
-    expect(onTransactionSucceeded).toHaveBeenCalledExactlyOnceWith(receipt);
-    expect(writeContract).toHaveBeenCalledOnce();
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'user-signing-request-withdraw-error' when signing fails", async function () {
-    vi.mocked(writeContract).mockRejectedValue(new Error("Signing error"));
-
-    const { emitter, promise } = requestWithdraw(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onPreRequestWithdraw = vi.fn();
-    const onSigningError = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("pre-request-withdraw", onPreRequestWithdraw);
-    emitter.on("user-signing-request-withdraw-error", onSigningError);
-    emitter.on("request-withdraw-settled", onSettled);
-
-    await promise;
-
-    expect(onPreRequestWithdraw).toHaveBeenCalledOnce();
-    expect(onSigningError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'request-withdraw-transaction-reverted' when transaction reverts", async function () {
-    const receipt = {
-      status: "reverted",
-    } as TransactionReceipt;
-
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue(receipt);
-
-    const { emitter, promise } = requestWithdraw(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onTransactionReverted = vi.fn();
-    const onTransactionSucceeded = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-withdraw-transaction-reverted", onTransactionReverted);
-    emitter.on(
-      "request-withdraw-transaction-succeeded",
-      onTransactionSucceeded,
-    );
-    emitter.on("request-withdraw-settled", onSettled);
-
-    await promise;
-
-    expect(onTransactionReverted).toHaveBeenCalledExactlyOnceWith(receipt);
-    expect(onTransactionSucceeded).not.toHaveBeenCalled();
-    expect(onSettled).toHaveBeenCalledOnce();
+describe("encodeRequestWithdraw", function () {
+  it("encodes the requestWithdraw call", function () {
+    const data = encodeRequestWithdraw({ assets: 1000n, owner: params.owner });
+    expect(decodeFunctionData({ abi: stakingVaultAbi, data })).toEqual({
+      args: [1000n, params.owner],
+      functionName: "requestWithdraw",
+    });
   });
 });

@@ -14,6 +14,9 @@ export async function validateMarketId({ marketId }: { marketId: string }) {
   const loanAssetAddress = await morpho.getLoanAssetAddress({
     marketId,
   });
+  if (loanAssetAddress === null) {
+    return false;
+  }
   if (isAddressEqual(loanAssetAddress, vusdAddress)) {
     return true;
   }

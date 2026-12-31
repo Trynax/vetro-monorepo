@@ -6,7 +6,11 @@ import {
   TokenInteraction,
   TokenInteractionList,
 } from "components/base/tokenInteraction";
-import { type Step, VerticalStepper } from "components/base/verticalStepper";
+import {
+  type Step,
+  stepStatus,
+  VerticalStepper,
+} from "components/base/verticalStepper";
 import { DrawerFeesContainer } from "components/feesContainer";
 import { useVaultPreviewDeposit } from "hooks/useVaultPreviewDeposit";
 import type { ComponentProps, ReactNode } from "react";
@@ -22,9 +26,10 @@ import { SwapFees } from "./swapFees";
 export type StakeOutput = StakeTarget & { assets: bigint };
 
 type SwapProgressDrawerProps = {
+  failureDescription?: string;
   fromAmount: string;
   fromToken: TokenWithGateway;
-  isOutputError?: boolean;
+  notice?: ReactNode;
   onRetry?: VoidFunction;
   oracleToken?: Address;
   outputAmount?: bigint;
@@ -54,11 +59,24 @@ function StakeOutputAmount({
   );
 }
 
+export const withFailureDescription = (
+  steps: Step[],
+  failureDescription: string | undefined,
+) =>
+  failureDescription === undefined
+    ? steps
+    : steps.map((step) =>
+        step.status === stepStatus.failed
+          ? { ...step, description: failureDescription }
+          : step,
+      );
+
 export function SwapProgressDrawer({
+  failureDescription,
   fromAmount,
   fromToken,
-  isOutputError,
   networkFee,
+  notice,
   onRetry,
   oracleToken,
   outputAmount,
@@ -108,7 +126,7 @@ export function SwapProgressDrawer({
                     <DollarSign />
                     <RenderFiatValue
                       customFormatter={formatFiatNumberRoundDown}
-                      queryStatus={isOutputError ? "error" : "success"}
+                      queryStatus="success"
                       token={toToken}
                       value={outputAmount}
                     />
@@ -147,8 +165,11 @@ export function SwapProgressDrawer({
                 {t("pages.swap.progress.swap-progress")}
               </p>
               <div className="border-t border-gray-200">
-                <VerticalStepper steps={steps} />
+                <VerticalStepper
+                  steps={withFailureDescription(steps, failureDescription)}
+                />
               </div>
+              {notice}
             </div>
           )}
         </div>

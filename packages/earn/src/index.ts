@@ -1,4 +1,4 @@
-import type { Client, WalletClient } from "viem";
+import type { Client } from "viem";
 
 import {
   getActiveRequestIds,
@@ -25,7 +25,7 @@ import {
   type ClaimWithdrawBatchParams,
   claimWithdrawBatch,
 } from "./actions/wallet/claimWithdrawBatch.ts";
-import { type DepositParams, deposit } from "./actions/wallet/deposit.ts";
+import { deposit, type DepositParams } from "./actions/wallet/deposit.ts";
 import {
   type RequestRedeemParams,
   requestRedeem,
@@ -34,6 +34,7 @@ import {
   type RequestWithdrawParams,
   requestWithdraw,
 } from "./actions/wallet/requestWithdraw.ts";
+import { withdraw, type WithdrawParams } from "./actions/wallet/withdraw.ts";
 
 // Export ABI
 export { stakingVaultAbi } from "./abi/stakingVaultAbi.ts";
@@ -46,15 +47,7 @@ export {
 } from "./stakingVaultAddresses.ts";
 
 // Export types
-export type {
-  CancelWithdrawEvents,
-  ClaimWithdrawBatchEvents,
-  ClaimWithdrawEvents,
-  CooldownRequest,
-  DepositEvents,
-  RequestRedeemEvents,
-  RequestWithdrawEvents,
-} from "./types.ts";
+export type { CooldownRequest } from "./types.ts";
 
 // Export factory functions for .extend() pattern
 export const earnPublicActions = () => (client: Client) => ({
@@ -84,7 +77,7 @@ export const earnPublicActions = () => (client: Client) => ({
     getYieldDistributor(client, params),
 });
 
-export const earnWalletActions = () => (client: WalletClient) => ({
+export const earnWalletActions = () => (client: Client) => ({
   cancelWithdraw: (params: CancelWithdrawParams) =>
     cancelWithdraw(client, params),
   claimWithdraw: (params: ClaimWithdrawParams) => claimWithdraw(client, params),
@@ -94,4 +87,5 @@ export const earnWalletActions = () => (client: WalletClient) => ({
   requestRedeem: (params: RequestRedeemParams) => requestRedeem(client, params),
   requestWithdraw: (params: RequestWithdrawParams) =>
     requestWithdraw(client, params),
+  withdraw: (params: WithdrawParams) => withdraw(client, params),
 });

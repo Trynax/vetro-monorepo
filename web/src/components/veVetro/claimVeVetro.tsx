@@ -5,11 +5,10 @@ import { I18nLink } from "components/base/i18nLink";
 import { Toast } from "components/base/toast";
 import { GeoRestrictedButton } from "components/geoRestrictedButton";
 import { useClaimVeVetro } from "hooks/useClaimVeVetro";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import { useVeVetroClaimableAmount } from "hooks/useVeVetroClaimableAmount";
 import { useVeVetroClaimableTokenIds } from "hooks/useVeVetroClaimableTokenIds";
 import { useVeVetroClaimBlocker } from "hooks/useVeVetroClaimBlocker";
-import { Suspense, useCallback, useState } from "react";
+import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { lazyWithReload } from "utils/lazyWithReload";
 import { vToken } from "utils/veVetro";
@@ -71,20 +70,12 @@ export function ClaimVeVetro() {
   const { data: tokenIds } = useVeVetroClaimableTokenIds();
   const [claimStarted, setClaimStarted] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [requestCloseDrawer, setRequestCloseDrawer] = useState(false);
   const [restrictionAccepted, setRestrictionAccepted] = useState(false);
   const [showToast, setShowToast] = useState(false);
   const [submitted, setSubmitted] = useState<Submitted>();
   const [termsAccepted, setTermsAccepted] = useState(false);
   const claimVeVetro = useClaimVeVetro({
     onClaimStart: () => setClaimStarted(true),
-  });
-
-  const startCloseDrawer = useCallback(() => setRequestCloseDrawer(true), []);
-
-  useCloseOnSuccess({
-    onClose: startCloseDrawer,
-    success: isDrawerOpen && claimVeVetro.isSuccess,
   });
 
   function claim() {
@@ -115,7 +106,6 @@ export function ClaimVeVetro() {
 
   function handleCloseDrawer() {
     setIsDrawerOpen(false);
-    setRequestCloseDrawer(false);
   }
 
   return (
@@ -130,7 +120,7 @@ export function ClaimVeVetro() {
       {isDrawerOpen && (
         <Drawer
           onClose={handleCloseDrawer}
-          requestClose={requestCloseDrawer}
+          success={claimVeVetro.isSuccess}
           title={
             claimVeVetro.isSuccess
               ? t("pages.ve-vetro.claim.drawer.claim-complete-title")

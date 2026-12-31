@@ -11,7 +11,7 @@ import {
 import { repayAssets } from "@vetro-protocol/morpho-blue-market/actions";
 import type { EventEmitter } from "events";
 import { mainnet } from "networks/mainnet";
-import { getEffectiveRepaymentAssets, getRepayPositionArgs } from "utils/repay";
+import { getEffectiveRepaymentAssets, repayCachedPosition } from "utils/repay";
 import { parseEventLogs, type Hash } from "viem";
 import { useAccount } from "wagmi";
 
@@ -126,26 +126,24 @@ export const useRepayAssets = function ({
           eventName: "Repay",
           logs: receipt.logs,
         });
-        const repayment = events[0]?.args ?? {
+        const repaymentEvent = events[0]?.args;
+        const repayment = repaymentEvent ?? {
           assets: repayAmount,
           shares: repayShares ?? 0n,
         };
-        const positionRepay = getRepayPositionArgs({
-          assets: repayment.assets,
-          repayShares,
-          shares: repayment.shares,
-        });
 
         // Decrease loan token balance
         queryClient.setQueryData(loanBalanceKey, (old?: bigint) =>
           old !== undefined ? old - repayment.assets : old,
         );
         // Update position's borrow
-        queryClient.setQueryData(
-          positionInfoKey,
-          (old: AccrualPosition | undefined) =>
-            old?.repay(positionRepay.assets, positionRepay.shares).position,
-        );
+        if (repaymentEvent) {
+          queryClient.setQueryData(
+            positionInfoKey,
+            (old: AccrualPosition | undefined) =>
+              repayCachedPosition(old, repaymentEvent.shares),
+          );
+        }
         // Update market's liquidity and total borrow
         queryClient.setQueryData(
           marketDataQueryKey({

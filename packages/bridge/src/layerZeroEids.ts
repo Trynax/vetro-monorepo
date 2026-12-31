@@ -9,10 +9,10 @@ export const layerZeroEids: Record<number, number> = {
   [optimism.id]: 30111,
 };
 
-export const getLayerZeroEid = function (chainId: number) {
+export function getLayerZeroEid(chainId: number) {
   const eid = layerZeroEids[chainId];
   if (eid === undefined) {
     throw new Error(`No LayerZero EID registered for chainId ${chainId}`);
   }
   return eid;
-};
+}

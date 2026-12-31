@@ -1,9 +1,9 @@
-import type { Market } from "@morpho-org/blue-sdk";
+import type { AccrualPosition, Market } from "@morpho-org/blue-sdk";
 
 import { applyBps, minBigInt } from "./bigint";
 
 // Allow a small amount of interest to accrue before a full repayment is included.
-const REPAYMENT_BUFFER_BPS = 100n;
+const REPAYMENT_BUFFER_BPS = 10n;
 
 const addRepaymentBuffer = (amount: bigint) =>
   amount + applyBps(amount, REPAYMENT_BUFFER_BPS);
@@ -81,22 +81,16 @@ export const getMaxRepayable = function ({
 
 export const getRepayApprovalAmount = function ({
   amount,
-  loanTokenBalance,
   shares,
 }: {
   amount: bigint;
-  loanTokenBalance: bigint | undefined;
   shares: bigint | undefined;
 }) {
   if (shares === undefined) {
     return amount;
   }
 
-  const bufferedAmount = addRepaymentBuffer(amount);
-
-  return loanTokenBalance === undefined
-    ? bufferedAmount
-    : minBigInt(bufferedAmount, loanTokenBalance);
+  return addRepaymentBuffer(amount);
 };
 
 export const getEffectiveRepaymentAssets = ({
@@ -107,13 +101,7 @@ export const getEffectiveRepaymentAssets = ({
   totalBorrowAssets: bigint;
 }) => minBigInt(assets, totalBorrowAssets);
 
-export const getRepayPositionArgs = ({
-  assets,
-  repayShares,
-  shares,
-}: {
-  assets: bigint;
-  repayShares: bigint | undefined;
-  shares: bigint;
-}) =>
-  repayShares === undefined ? { assets, shares: 0n } : { assets: 0n, shares };
+export const repayCachedPosition = (
+  position: AccrualPosition | undefined,
+  shares: bigint,
+) => position?.repay(0n, shares).position;

@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/cloudflare";
 import { vetroLinks } from "@vetro-protocol/core";
 import type { Context, Next } from "hono";
 
@@ -40,6 +41,7 @@ const siteverifyUrl =
   "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
 type SiteverifyResponse = {
+  "error-codes"?: string[];
   hostname?: string;
   success?: boolean;
 };
@@ -91,8 +93,17 @@ export async function verifyTurnstile(
 
   try {
     const response = await fetch(siteverifyUrl, { body, method: "POST" });
-    if (response.ok) {
+    if (!response.ok) {
+      Sentry.captureException(
+        new Error(`Turnstile outage: siteverify returned ${response.status}`),
+      );
+    } else {
       const result = (await response.json()) as SiteverifyResponse;
+      if (result["error-codes"]?.includes("internal-error")) {
+        Sentry.captureException(
+          new Error("Turnstile outage: siteverify returned internal-error"),
+        );
+      }
       if (
         result.success === true &&
         isAllowedHostname(result.hostname, c.env)
@@ -100,8 +111,8 @@ export async function verifyTurnstile(
         return next();
       }
     }
-  } catch {
-    // Fall through to the fail-closed rejection below.
+  } catch (error) {
+    Sentry.captureException(error);
   }
 
   return c.json({ error: "Captcha verification failed" }, 403);

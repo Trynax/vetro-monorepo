@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE } from "@vetro-protocol/core";
 import { gatewayAddresses } from "@vetro-protocol/gateway";
 import { describe, expect, it } from "vitest";
 
@@ -107,7 +108,7 @@ describe("swapFormReducer", function () {
     };
     const result = swapFormReducer(state, { type: "RESET" });
     expect(result.fromInputValue).toBe("0");
-    expect(result.slippage).toBe(0);
+    expect(result.slippage).toBe(DEFAULT_SLIPPAGE);
     expect(result.fromToken).toBe(mockToken1);
     expect(result.toToken).toBe(mockToken2);
   });

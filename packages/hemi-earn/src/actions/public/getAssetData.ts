@@ -14,7 +14,7 @@ export type AssetData = {
   share: Address;
 };
 
-export const getAssetData = async function (
+export async function getAssetData(
   client: Client,
   {
     address = hemiEarnRouterAddress,
@@ -40,4 +40,4 @@ export const getAssetData = async function (
     args: [asset],
     functionName: "assetsData",
   });
-};
+}

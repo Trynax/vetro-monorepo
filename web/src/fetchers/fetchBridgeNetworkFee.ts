@@ -3,6 +3,7 @@ import { tokenBalanceQueryOptions } from "@hemilabs/react-hooks/useTokenBalance"
 import type { QueryClient } from "@tanstack/react-query";
 import { approvalRequired, encodeSend } from "@vetro-protocol/bridge/actions";
 import { previewBridgeQueryOptions } from "hooks/usePreviewBridge";
+import { quoteOftOptions } from "hooks/useQuoteOft";
 import { tokenPricesOptions } from "hooks/useTokenPrices";
 import { config } from "providers/web3Provider";
 import type { BridgeableToken } from "types";
@@ -54,23 +55,33 @@ export const fetchBridgeNetworkFee = async function ({
     }),
   );
 
-  const [fee, needsApproval] = await Promise.all([
-    queryClient.ensureQueryData(
-      previewBridgeQueryOptions({
-        amount,
-        client,
-        destinationChainId,
-        oftAddress,
-        recipient,
-        sourceChainId,
-      }),
-    ),
-    approvalRequired(client, { oftAddress }),
-  ]);
+  const [fee, needsApproval, { amountReceived, amountSent }] =
+    await Promise.all([
+      queryClient.ensureQueryData(
+        previewBridgeQueryOptions({
+          amount,
+          client,
+          destinationChainId,
+          oftAddress,
+          recipient,
+          sourceChainId,
+        }),
+      ),
+      approvalRequired(client, { oftAddress }),
+      queryClient.ensureQueryData(
+        quoteOftOptions({
+          amount,
+          client,
+          destinationChainId,
+          oftAddress,
+          sourceChainId,
+        }),
+      ),
+    ]);
 
   const approvalGasPromise = needsApproval
     ? estimateApprovalGasUnits({
-        amount,
+        amount: amountSent,
         approveAmount,
         client,
         owner,
@@ -86,6 +97,7 @@ export const fetchBridgeNetworkFee = async function ({
       amount,
       destinationChainId,
       fee,
+      minAmount: amountReceived,
       recipient,
       refundAddress: owner,
     }),

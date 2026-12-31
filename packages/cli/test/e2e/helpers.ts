@@ -12,7 +12,10 @@ import {
   getWithdrawalDelayEnabled,
   isInstantRedeemWhitelisted,
 } from "@vetro-protocol/gateway/actions";
-import { morphoBlueAddress } from "@vetro-protocol/morpho-blue-market";
+import {
+  marketIds,
+  morphoBlueAddress,
+} from "@vetro-protocol/morpho-blue-market";
 import { getKeeperRole } from "@vetro-protocol/treasury/actions";
 import { type Command, CommanderError } from "commander";
 import {
@@ -23,6 +26,7 @@ import {
   createPublicClient,
   createTestClient,
   createWalletClient,
+  decodeFunctionData,
   encodePacked,
   formatUnits,
   hexToBigInt,
@@ -55,7 +59,7 @@ import {
   writeContract,
 } from "viem/actions";
 import { mainnet } from "viem/chains";
-import { approve } from "viem-erc20/actions";
+import { approve, symbol } from "viem-erc20/actions";
 import { deposit } from "viem-erc4626/actions";
 import {
   defaultAdmin,
@@ -80,6 +84,13 @@ export const usdc = {
   balanceSlot: 9,
   decimals: 6,
   symbol: "USDC",
+} as const;
+
+export const usdt = {
+  address: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+  balanceSlot: 2,
+  decimals: 6,
+  symbol: "USDT",
 } as const;
 
 export const vetBtc = {
@@ -109,6 +120,16 @@ export type TransactionRequest = {
   to: Address;
   value: Hex;
 };
+
+export function decodeApprove(request: TransactionRequest) {
+  const {
+    args: [spender, amount],
+  } = decodeFunctionData({
+    abi: parseAbi(["function approve(address spender, uint256 amount)"]),
+    data: request.data,
+  });
+  return { amount, spender };
+}
 
 export type RedeemRequest = {
   amountLocked: string;
@@ -218,7 +239,7 @@ const withExitOverride = function (command: Command) {
  * `printError`. Driving `createProgram` in this process, rather than spawning
  * the bundled bin, is what lets coverage see these runs.
  */
-export const runCliRaw = async function (args: string[]) {
+export async function runCliRaw(args: string[]) {
   const stdout = captureStream(process.stdout);
   const stderr = captureStream(process.stderr);
   const previousExitCode = process.exitCode;
@@ -245,9 +266,9 @@ export const runCliRaw = async function (args: string[]) {
   process.exitCode = previousExitCode;
 
   return { exitCode, stderr: stderr.read(), stdout: stdout.read() };
-};
+}
 
-export const runCli = async function <T = string>(args: string[]) {
+export async function runCli<T = string>(args: string[]) {
   const { exitCode, stderr, stdout } = await runCliRaw(args);
   if (exitCode !== 0) {
     throw new Error(
@@ -255,9 +276,9 @@ export const runCli = async function <T = string>(args: string[]) {
     );
   }
   return JSON.parse(stdout) as T;
-};
+}
 
-export const createClients = function (rpcUrl: string) {
+export function createClients(rpcUrl: string) {
   const transport = http(rpcUrl);
   return {
     publicClient: createPublicClient({ chain: mainnet, transport }),
@@ -268,9 +289,9 @@ export const createClients = function (rpcUrl: string) {
       transport,
     }),
   };
-};
+}
 
-export const fastForward = async function ({
+export async function fastForward({
   rpcUrl,
   seconds,
 }: {
@@ -280,9 +301,9 @@ export const fastForward = async function ({
   const { testClient } = createClients(rpcUrl);
   await increaseTime(testClient, { seconds: Number(seconds) });
   await mine(testClient, { blocks: 1 });
-};
+}
 
-export const withSnapshot = async function ({
+export async function withSnapshot({
   rpcUrl,
   run,
 }: {
@@ -296,9 +317,9 @@ export const withSnapshot = async function ({
   } finally {
     await revert(testClient, { id });
   }
-};
+}
 
-export const fundTestAccount = async function ({
+export async function fundTestAccount({
   amount,
   rpcUrl,
   token = usdc,
@@ -322,9 +343,9 @@ export const fundTestAccount = async function ({
     ),
     value: pad(toHex(parseUnits(amount, token.decimals))),
   });
-};
+}
 
-export const setMaxMint = async function ({
+export async function setMaxMint({
   gateway,
   maxMint,
   rpcUrl,
@@ -368,9 +389,9 @@ export const setMaxMint = async function ({
   const maxMintAfter = await getMaxMint(publicClient, { address: gateway });
 
   return { maxMintAfter, maxMintBefore };
-};
+}
 
-export const setMintFee = async function ({
+export async function setMintFee({
   gateway,
   mintFee,
   rpcUrl,
@@ -414,9 +435,9 @@ export const setMintFee = async function ({
   });
 
   return { mintFeeAfter, mintFeeBefore };
-};
+}
 
-export const confirmWrite = async function ({
+export async function confirmWrite({
   client,
   hash,
 }: {
@@ -427,9 +448,9 @@ export const confirmWrite = async function ({
   if (status !== "success") {
     throw new Error("write reverted");
   }
-};
+}
 
-export const stake = async function ({
+export async function stake({
   amount,
   rpcUrl,
   token,
@@ -457,7 +478,7 @@ export const stake = async function ({
       receiver: TEST_ADDRESS,
     }),
   });
-};
+}
 
 const treasuryAbi = parseAbi([
   "function setDepositActive(address token, bool active)",
@@ -587,7 +608,7 @@ const impersonateMaintainer = async function ({
   return admin;
 };
 
-export const setWithdrawalDelay = async function ({
+export async function setWithdrawalDelay({
   delay,
   enabled,
   gateway,
@@ -628,10 +649,10 @@ export const setWithdrawalDelay = async function ({
   } finally {
     await stopImpersonatingAccount(testClient, { address: maintainer });
   }
-};
+}
 
 /** Adds an account to the gateway's instant-redeem whitelist, or removes it. */
-export const setInstantRedeemWhitelisted = async function ({
+export async function setInstantRedeemWhitelisted({
   account,
   gateway,
   rpcUrl,
@@ -669,10 +690,10 @@ export const setInstantRedeemWhitelisted = async function ({
   } finally {
     await stopImpersonatingAccount(testClient, { address: maintainer });
   }
-};
+}
 
 /** Turns the gateway's redeem queue on or off, and returns a restore for its previous state. */
-export const setRedeemQueueEnabled = async function ({
+export async function setRedeemQueueEnabled({
   enabled,
   gateway,
   rpcUrl,
@@ -687,7 +708,7 @@ export const setRedeemQueueEnabled = async function ({
   });
   await setWithdrawalDelay({ enabled, gateway, rpcUrl });
   return () => setWithdrawalDelay({ enabled: enabledBefore, gateway, rpcUrl });
-};
+}
 
 const updateCooldownDurationAbi = parseAbi([
   "function updateCooldownDuration(uint256 duration_)",
@@ -713,7 +734,7 @@ const impersonateVaultOwner = async function ({
 };
 
 /** Turns the staking vault's unstake cooldown on or off, and sets its duration when given. */
-export const setStakingCooldown = async function ({
+export async function setStakingCooldown({
   duration,
   enabled,
   rpcUrl,
@@ -752,9 +773,9 @@ export const setStakingCooldown = async function ({
   } finally {
     await stopImpersonatingAccount(testClient, { address: owner });
   }
-};
+}
 
-export const setInstantWithdrawWhitelisted = async function ({
+export async function setInstantWithdrawWhitelisted({
   account,
   rpcUrl,
   vault,
@@ -781,10 +802,10 @@ export const setInstantWithdrawWhitelisted = async function ({
   } finally {
     await stopImpersonatingAccount(testClient, { address: owner });
   }
-};
+}
 
 /** Broadcasts a TransactionRequest the CLI emitted, exactly as an agent would. */
-export const sendTransactionRequest = async function ({
+export async function sendTransactionRequest({
   request,
   rpcUrl,
 }: {
@@ -798,10 +819,10 @@ export const sendTransactionRequest = async function ({
     value: hexToBigInt(request.value),
   });
   return waitForTransactionReceipt(publicClient, { hash });
-};
+}
 
 /** Opens an exit ticket of TEST_ADDRESS. It first moves the clock 60 seconds, so the gas estimate and the mined transaction both see the vault's yield drip. */
-export const requestWithdraw = async function ({
+export async function requestWithdraw({
   assets,
   rpcUrl,
   vault,
@@ -830,9 +851,9 @@ export const requestWithdraw = async function ({
     logs,
   });
   return args;
-};
+}
 
-export const readMarketParams = async function ({
+export async function readMarketParams({
   client,
   marketId,
 }: {
@@ -849,10 +870,28 @@ export const readMarketParams = async function ({
     },
   );
   return { collateralToken, irm, lltv, loanToken, oracle };
-};
+}
+
+export async function readEnabledMarketTokens(client: Client) {
+  const params = await Promise.all(
+    marketIds.map((marketId) => readMarketParams({ client, marketId })),
+  );
+  const addresses = params
+    .flatMap(({ collateralToken, loanToken }) => [collateralToken, loanToken])
+    .filter(
+      (address, index, all) =>
+        all.findIndex((other) => isAddressEqual(other, address)) === index,
+    );
+  const symbols = await Promise.all(
+    addresses.map((address) => symbol(client, { address })),
+  );
+  return addresses
+    .map((address, index) => `${symbols[index]} (${address})`)
+    .join(", ");
+}
 
 /** The collateral must already be in TEST_ADDRESS. */
-export const openBorrowPosition = async function ({
+export async function openBorrowPosition({
   borrowAssets,
   collateral,
   liquidity,
@@ -933,10 +972,10 @@ export const openBorrowPosition = async function ({
       }),
     });
   }
-};
+}
 
 /** Mines at the timestamp of the latest block, so the on-chain state matches what the CLI computed for that block. */
-export const accrueInterestAtLatestBlock = async function ({
+export async function accrueInterestAtLatestBlock({
   marketParams,
   rpcUrl,
 }: {
@@ -959,7 +998,7 @@ export const accrueInterestAtLatestBlock = async function ({
       functionName: "accrueInterest",
     }),
   });
-};
+}
 
 export type BorrowPosition = {
   borrowAssets: string;
@@ -983,7 +1022,7 @@ const wad = 10n ** 18n;
 const oraclePriceScale = 10n ** 36n;
 
 /** Copies the @morpho-org/blue-sdk formulas, so the expected values do not come from the code under test. */
-export const readExpectedPosition = async function ({
+export async function readExpectedPosition({
   marketId,
   rpcUrl,
 }: {
@@ -1101,4 +1140,4 @@ export const readExpectedPosition = async function ({
         : collateral.toString(),
     } satisfies BorrowPosition,
   };
-};
+}

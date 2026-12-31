@@ -1,13 +1,13 @@
-import type { Market } from "@morpho-org/blue-sdk";
+import { AccrualPosition, type Market } from "@morpho-org/blue-sdk";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   getEffectiveRepaymentAssets,
   getMaxRepayable,
   getRepayApprovalAmount,
-  getRepayPositionArgs,
   getRepayShares,
   isFullMaxRepayment,
+  repayCachedPosition,
 } from "../../src/utils/repay";
 
 describe("isFullMaxRepayment", function () {
@@ -35,7 +35,7 @@ describe("getRepayShares", function () {
     borrowAssets: 1000n,
     borrowShares: 500n,
     isMaxRepayment: true,
-    loanTokenBalance: 1010n,
+    loanTokenBalance: 1001n,
   };
 
   it("returns the borrow shares for a full repayment", function () {
@@ -93,7 +93,7 @@ describe("getRepayShares", function () {
         ...repayment,
         amount: 1000n,
         borrowAssets: 1001n,
-        loanTokenBalance: 1011n,
+        loanTokenBalance: 1002n,
       }),
     ).toBe(repayment.borrowShares);
   });
@@ -121,7 +121,6 @@ describe("getRepayApprovalAmount", function () {
     expect(
       getRepayApprovalAmount({
         amount: 100n,
-        loanTokenBalance: 1000n,
         shares: undefined,
       }),
     ).toBe(100n);
@@ -131,20 +130,9 @@ describe("getRepayApprovalAmount", function () {
     expect(
       getRepayApprovalAmount({
         amount: 1000n,
-        loanTokenBalance: 10_000n,
         shares: 500n,
       }),
-    ).toBe(1010n);
-  });
-
-  it("caps the share-based approval at the wallet balance", function () {
-    expect(
-      getRepayApprovalAmount({
-        amount: 1000n,
-        loanTokenBalance: 1005n,
-        shares: 500n,
-      }),
-    ).toBe(1005n);
+    ).toBe(1001n);
   });
 });
 
@@ -165,6 +153,38 @@ describe("getEffectiveRepaymentAssets", function () {
         totalBorrowAssets: 1000n,
       }),
     ).toBe(900n);
+  });
+});
+
+describe("repayCachedPosition", function () {
+  it("uses event shares when cached interest makes the asset amount too large", function () {
+    const position = new AccrualPosition(
+      {
+        borrowShares: 100n,
+        collateral: 0n,
+        supplyShares: 0n,
+        user: "0x0000000000000000000000000000000000000001",
+      },
+      {
+        fee: 0n,
+        lastUpdate: 0n,
+        params: {
+          collateralToken: "0x0000000000000000000000000000000000000002",
+          irm: "0x0000000000000000000000000000000000000003",
+          lltv: 0n,
+          loanToken: "0x0000000000000000000000000000000000000004",
+          oracle: "0x0000000000000000000000000000000000000005",
+        },
+        price: 0n,
+        totalBorrowAssets: 110n,
+        totalBorrowShares: 100n,
+        totalSupplyAssets: 1000n,
+        totalSupplyShares: 1000n,
+      },
+    );
+
+    expect(() => position.repay(120n, 0n)).toThrow();
+    expect(repayCachedPosition(position, 100n)?.borrowShares).toBe(0n);
   });
 });
 
@@ -190,27 +210,5 @@ describe("getMaxRepayable", function () {
         market: undefined,
       }),
     ).toBeUndefined();
-  });
-});
-
-describe("getRepayPositionArgs", function () {
-  it("uses assets only for an asset-based repayment", function () {
-    expect(
-      getRepayPositionArgs({
-        assets: 100n,
-        repayShares: undefined,
-        shares: 50n,
-      }),
-    ).toEqual({ assets: 100n, shares: 0n });
-  });
-
-  it("uses shares only for a share-based repayment", function () {
-    expect(
-      getRepayPositionArgs({
-        assets: 100n,
-        repayShares: 50n,
-        shares: 50n,
-      }),
-    ).toEqual({ assets: 0n, shares: 50n });
   });
 });

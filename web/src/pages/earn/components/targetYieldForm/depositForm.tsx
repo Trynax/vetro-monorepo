@@ -15,7 +15,7 @@ import { TokenInput } from "components/tokenInput";
 import { TokenBalance } from "components/tokenInput/tokenBalance";
 import { TokenSelectorReadOnly } from "components/tokenSelectorReadOnly";
 import { useActivityTracking } from "hooks/useActivityTracking";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
+import type { TFunction } from "i18next";
 import { mainnet } from "networks/mainnet";
 import type { DepositStep } from "pages/earn/components/earnForm/stakeFormReducer";
 import { StakeSubmitButton } from "pages/earn/components/earnForm/stakeSubmitButton";
@@ -24,7 +24,7 @@ import {
   useRequestDeposit,
 } from "pages/earn/hooks/targetYieldPool/useRequestDeposit";
 import { useRequestDepositFees } from "pages/earn/hooks/targetYieldPool/useRequestDepositFees";
-import { type FormEvent, Suspense, useCallback, useState } from "react";
+import { type FormEvent, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TokenWithGateway } from "types";
 import { lazyWithReload } from "utils/lazyWithReload";
@@ -73,7 +73,7 @@ const getSubmitTexts = ({
 }: {
   depositStep: DepositStep;
   needsApproval: boolean | undefined;
-  t: ReturnType<typeof useTranslation>["t"];
+  t: TFunction;
 }) => ({
   actionText: needsApproval
     ? t("pages.earn.fixed-term.approve-and-request-deposit")
@@ -110,7 +110,6 @@ export function DepositForm({
 }: Props) {
   const { address: account } = useAccount();
   const { t } = useTranslation();
-  const [requestCloseDrawer, setRequestCloseDrawer] = useState(false);
   const [submitted, setSubmitted] = useState<{
     amount: string;
     assets: bigint;
@@ -245,15 +244,7 @@ export function DepositForm({
     t,
   });
 
-  const startCloseDrawer = useCallback(() => setRequestCloseDrawer(true), []);
-
-  useCloseOnSuccess({
-    onClose: startCloseDrawer,
-    success: isDrawerOpen && depositStep === "completed",
-  });
-
   function handleCloseDrawer() {
-    setRequestCloseDrawer(false);
     setSubmitted(null);
     onDrawerOpenChange(false);
   }
@@ -279,7 +270,7 @@ export function DepositForm({
     return (
       <Drawer
         onClose={handleCloseDrawer}
-        requestClose={requestCloseDrawer}
+        success={depositStep === "completed"}
         title={t("pages.earn.fixed-term.request-deposit-in-progress")}
       >
         <Suspense fallback={<DrawerLoader />}>

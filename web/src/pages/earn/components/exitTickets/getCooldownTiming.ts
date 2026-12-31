@@ -1,3 +1,9 @@
+export const cooldownUnitKeys = {
+  days: "pages.earn.exit-tickets.days",
+  hours: "pages.earn.exit-tickets.hours",
+  minutes: "pages.earn.exit-tickets.minutes",
+} as const;
+
 export function getCooldownValues({
   claimableAt,
   now,

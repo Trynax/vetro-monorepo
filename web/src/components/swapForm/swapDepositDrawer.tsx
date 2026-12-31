@@ -1,9 +1,8 @@
 import { Drawer } from "components/base/drawer";
 import { DrawerLoader } from "components/base/drawer/drawerLoader";
 import { type Step, stepStatus } from "components/base/verticalStepper";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
 import type { DepositStep } from "pages/earn/components/earnForm/stakeFormReducer";
-import { type ComponentProps, Suspense, useState } from "react";
+import { type ComponentProps, type ReactNode, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TokenWithGateway } from "types";
 import { lazyWithReload } from "utils/lazyWithReload";
@@ -20,7 +19,7 @@ const SwapProgressDrawer = lazyWithReload(() =>
   })),
 );
 
-export type DepositFlowStatus =
+type DepositFlowStatus =
   | "approve-error"
   | "approved"
   | "approving"
@@ -57,10 +56,11 @@ const confirmStepStatuses: Record<
 };
 
 type Props = {
+  failureDescription?: string;
   flowStatus: Exclude<DepositFlowStatus, "idle">;
   fromAmount: string;
   fromToken: TokenWithGateway;
-  isOutputError: boolean;
+  notice?: ReactNode;
   onClose: VoidFunction;
   onRetry: VoidFunction;
   oracleToken: Address;
@@ -69,7 +69,6 @@ type Props = {
   showApproveStep: boolean;
   stake?: {
     approvalCompleted: boolean;
-    canRetry: boolean;
     needsApproval: boolean;
     output: StakeOutput | undefined;
     step: DepositStep;
@@ -104,17 +103,12 @@ export function SwapDepositDrawer({
   const { t } = useTranslation();
   const drawerNetworkFee = useFirstLoaded(networkFee);
   const drawerTotalFees = useFirstLoaded(totalFees);
-  useCloseOnSuccess({
-    onClose,
-    success:
-      flowStatus === "deposited" && (!stake || stake.step === "completed"),
-  });
 
   const isMintError =
     flowStatus === "approve-error" || flowStatus === "deposit-error";
   const isStakeError =
     stake?.step === "approve-failed" || stake?.step === "deposit-failed";
-  const canRetry = isMintError || (isStakeError && stake?.canRetry);
+  const canRetry = isMintError || isStakeError;
 
   const steps: Step[] = [
     {
@@ -160,7 +154,13 @@ export function SwapDepositDrawer({
   }
 
   return (
-    <Drawer onClose={onClose} title={t("pages.swap.progress.title")}>
+    <Drawer
+      onClose={onClose}
+      success={
+        flowStatus === "deposited" && (!stake || stake.step === "completed")
+      }
+      title={t("pages.swap.progress.title")}
+    >
       <Suspense fallback={<DrawerLoader />}>
         <SwapProgressDrawer
           {...props}

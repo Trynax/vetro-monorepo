@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/cloudflare";
 import type { Context } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +8,11 @@ import {
   verifyTurnstile,
 } from "../src/contact.ts";
 import worker from "../src/index.ts";
+
+vi.mock("@sentry/cloudflare", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/cloudflare")>()),
+  captureException: vi.fn(),
+}));
 
 const validForm = {
   category: "swap",
@@ -236,6 +242,33 @@ describe("verifyTurnstile", function () {
 
   const okResponse = (result: unknown) =>
     vi.fn(async () => ({ json: async () => result, ok: true }));
+
+  it.each([
+    { code: "internal-error", reported: true },
+    { code: "invalid-input-response", reported: false },
+  ])(
+    "reports $code only for an upstream failure",
+    async function ({ code, reported }) {
+      const captureException = vi.mocked(Sentry.captureException);
+      vi.stubGlobal(
+        "fetch",
+        okResponse({ "error-codes": [code], success: false }),
+      );
+      const { context, json, next } = buildContext({
+        env: { TURNSTILE_SECRET_KEY: "secret" },
+        vars: { turnstileToken: "a-token" },
+      });
+
+      await verifyTurnstile(context, next);
+
+      expect(captureException).toHaveBeenCalledTimes(reported ? 1 : 0);
+      expect(json).toHaveBeenCalledWith(
+        { error: "Captcha verification failed" },
+        403,
+      );
+      expect(next).not.toHaveBeenCalled();
+    },
+  );
 
   it("skips verification when the secret is unset", async function () {
     const fetchMock = vi.fn();

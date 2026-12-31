@@ -1,6 +1,7 @@
 export * from "./getAgentAddress.ts";
 export * from "./getAssetData.ts";
 export * from "./getFailedRequest.ts";
+export * from "./getRemoteMaxDeposit.ts";
 export * from "./getRequest.ts";
 export * from "./getUnstakeRequest.ts";
 export * from "./quoteDeposit.ts";

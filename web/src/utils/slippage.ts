@@ -1,7 +1,5 @@
 import { applyBps, BPS_DENOMINATOR } from "./bigint";
 
-export const DEFAULT_SLIPPAGE = 0;
-
 export const HIGH_SLIPPAGE_THRESHOLD = 6;
 
 const MAX_SLIPPAGE = 100;

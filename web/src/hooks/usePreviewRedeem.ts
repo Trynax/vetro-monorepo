@@ -23,7 +23,7 @@ export const previewRedeemQueryKey = ({
   peggedTokenIn.toString(),
 ];
 
-export const previewRedeemTokenOptions = ({
+const previewRedeemTokenOptions = ({
   chainId,
   client,
   gatewayAddress,
@@ -52,6 +52,7 @@ export const previewRedeemTokenOptions = ({
       peggedTokenIn,
       tokenOut,
     }),
+    refetchInterval: 24_000,
   });
 
 export const usePreviewRedeem = function ({

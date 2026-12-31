@@ -1,285 +1,138 @@
 import {
   type Address,
-  type TransactionReceipt,
-  type WalletClient,
+  type Client,
+  decodeFunctionData,
   zeroAddress,
-  zeroHash,
 } from "viem";
-import { waitForTransactionReceipt, writeContract } from "viem/actions";
+import { writeContract } from "viem/actions";
 import { sepolia } from "viem/chains";
 import { describe, expect, it, vi } from "vitest";
 
-import { cancelRedeemRequest } from "../../src/actions/wallet/cancelRedeemRequest.ts";
+import { gatewayAbi } from "../../src/abi/gatewayAbi.ts";
+import { getRedeemRequest } from "../../src/actions/public/getRedeemRequest.ts";
+import {
+  cancelRedeemRequest,
+  checkCancelRedeemRequest,
+  encodeCancelRedeemRequest,
+  validateCancelRedeemRequest,
+} from "../../src/actions/wallet/cancelRedeemRequest.ts";
 
+vi.mock("../../src/actions/public/getRedeemRequest.ts", () => ({
+  getRedeemRequest: vi.fn(),
+}));
 vi.mock("viem/actions", () => ({
-  waitForTransactionReceipt: vi.fn(),
   writeContract: vi.fn(),
 }));
 
-const mockGatewayAddress =
-  "0x3333333333333333333333333333333333333333" as Address;
-
-// @ts-expect-error - mock client
-const mockWalletClient = {
-  account: {
-    address: "0x1111111111111111111111111111111111111111" as Address,
-  },
-  chain: sepolia,
-} as WalletClient;
-
-const validParameters = {
-  gatewayAddress: mockGatewayAddress,
+const account = {
+  address: "0x1111111111111111111111111111111111111111" as Address,
+  type: "json-rpc" as const,
 };
 
+const client = { account, chain: sepolia } as unknown as Client;
+
+const params = {
+  address: "0x3333333333333333333333333333333333333333" as Address,
+};
+
+const hash = `0x${"ab".repeat(32)}` as const;
+
+describe("validateCancelRedeemRequest", function () {
+  it("returns undefined for valid params", function () {
+    expect(validateCancelRedeemRequest(params)).toBeUndefined();
+  });
+
+  it.each([
+    ["0xinvalid" as Address, "Invalid gateway address"],
+    [zeroAddress, "Gateway address cannot be zero address"],
+  ])("returns the reason for %s", function (address, reason) {
+    expect(validateCancelRedeemRequest({ address })).toBe(reason);
+  });
+});
+
+describe("checkCancelRedeemRequest", function () {
+  it("returns the validation reason and reads nothing", async function () {
+    await expect(
+      checkCancelRedeemRequest(client, {
+        account: account.address,
+        address: zeroAddress,
+      }),
+    ).resolves.toBe("Gateway address cannot be zero address");
+    expect(getRedeemRequest).not.toHaveBeenCalled();
+  });
+
+  it("reads the redeem request of the account", async function () {
+    vi.mocked(getRedeemRequest).mockResolvedValue([1000n, 1_700_000_000n]);
+
+    await expect(
+      checkCancelRedeemRequest(client, { ...params, account: account.address }),
+    ).resolves.toBeUndefined();
+
+    expect(getRedeemRequest).toHaveBeenCalledExactlyOnceWith(client, {
+      address: params.address,
+      user: account.address,
+    });
+  });
+
+  it("returns the reason when the account has no redeem request", async function () {
+    vi.mocked(getRedeemRequest).mockResolvedValue([0n, 0n]);
+
+    await expect(
+      checkCancelRedeemRequest(client, { ...params, account: account.address }),
+    ).resolves.toBe("No active redeem request");
+  });
+});
+
 describe("cancelRedeemRequest", function () {
-  it("should emit 'cancel-redeem-request-failed-validation' if client is not defined", async function () {
-    const { emitter, promise } = cancelRedeemRequest(
-      // @ts-expect-error - Testing invalid input
-      undefined,
-      validParameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("cancel-redeem-request-failed-validation", onFailedValidation);
-    emitter.on("cancel-redeem-request-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Client is not defined",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
+  it("rejects when the client has no account", async function () {
+    await expect(
+      cancelRedeemRequest({ chain: sepolia } as unknown as Client, params),
+    ).rejects.toThrow("Client must have an account");
+    expect(writeContract).not.toHaveBeenCalled();
   });
 
-  it("should emit 'cancel-redeem-request-failed-validation' if client.chain is not defined", async function () {
-    const clientWithoutChain = {
-      account: mockWalletClient.account,
-    } as WalletClient;
-
-    const { emitter, promise } = cancelRedeemRequest(
-      clientWithoutChain,
-      validParameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("cancel-redeem-request-failed-validation", onFailedValidation);
-    emitter.on("cancel-redeem-request-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Chain is not defined on wallet client",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
+  it("rejects when the client has no chain", async function () {
+    await expect(
+      cancelRedeemRequest({ account } as unknown as Client, params),
+    ).rejects.toThrow("Chain is not defined on wallet client");
+    expect(writeContract).not.toHaveBeenCalled();
   });
 
-  it("should emit 'cancel-redeem-request-failed-validation' if client.account is not defined", async function () {
-    // @ts-expect-error - Testing invalid input
-    const clientWithoutAccount = {
+  it("rejects with the validation reason", async function () {
+    await expect(
+      cancelRedeemRequest(client, { address: zeroAddress }),
+    ).rejects.toThrow("Gateway address cannot be zero address");
+    expect(writeContract).not.toHaveBeenCalled();
+  });
+
+  it("calls writeContract one time and returns the hash", async function () {
+    vi.mocked(writeContract).mockResolvedValue(hash);
+
+    await expect(cancelRedeemRequest(client, params)).resolves.toBe(hash);
+
+    expect(writeContract).toHaveBeenCalledExactlyOnceWith(client, {
+      abi: gatewayAbi,
+      account,
+      address: params.address,
       chain: sepolia,
-    } as WalletClient;
-
-    const { emitter, promise } = cancelRedeemRequest(
-      clientWithoutAccount,
-      validParameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("cancel-redeem-request-failed-validation", onFailedValidation);
-    emitter.on("cancel-redeem-request-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Client must have an account",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'cancel-redeem-request-failed-validation' if gateway address is not valid", async function () {
-    const { emitter, promise } = cancelRedeemRequest(mockWalletClient, {
-      // @ts-expect-error - Testing invalid input
-      gatewayAddress: "invalid_gateway",
+      functionName: "cancelRedeemRequest",
     });
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("cancel-redeem-request-failed-validation", onFailedValidation);
-    emitter.on("cancel-redeem-request-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Invalid gateway address",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
   });
 
-  it("should emit 'cancel-redeem-request-failed-validation' if gateway address is zero address", async function () {
-    const { emitter, promise } = cancelRedeemRequest(mockWalletClient, {
-      gatewayAddress: zeroAddress,
+  it("rejects with the error of writeContract", async function () {
+    const error = new Error("execution reverted");
+    vi.mocked(writeContract).mockRejectedValue(error);
+
+    await expect(cancelRedeemRequest(client, params)).rejects.toBe(error);
+  });
+});
+
+describe("encodeCancelRedeemRequest", function () {
+  it("encodes the cancelRedeemRequest call", function () {
+    const data = encodeCancelRedeemRequest();
+    expect(decodeFunctionData({ abi: gatewayAbi, data })).toEqual({
+      args: undefined,
+      functionName: "cancelRedeemRequest",
     });
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("cancel-redeem-request-failed-validation", onFailedValidation);
-    emitter.on("cancel-redeem-request-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Gateway address cannot be zero address",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'user-signing-cancel-redeem-request-error' when signing fails", async function () {
-    vi.mocked(writeContract).mockRejectedValue(new Error("Signing error"));
-
-    const { emitter, promise } = cancelRedeemRequest(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onPreCancel = vi.fn();
-    const onSigningError = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("pre-cancel-redeem-request", onPreCancel);
-    emitter.on("user-signing-cancel-redeem-request-error", onSigningError);
-    emitter.on("cancel-redeem-request-settled", onSettled);
-
-    await promise;
-
-    expect(onPreCancel).toHaveBeenCalledOnce();
-    expect(onSigningError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'cancel-redeem-request-failed' when receipt fails", async function () {
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockRejectedValue(
-      new Error("Receipt error"),
-    );
-
-    const { emitter, promise } = cancelRedeemRequest(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onPreCancel = vi.fn();
-    const onUserSigned = vi.fn();
-    const onFailed = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("pre-cancel-redeem-request", onPreCancel);
-    emitter.on("user-signed-cancel-redeem-request", onUserSigned);
-    emitter.on("cancel-redeem-request-failed", onFailed);
-    emitter.on("cancel-redeem-request-settled", onSettled);
-
-    await promise;
-
-    expect(onPreCancel).toHaveBeenCalledOnce();
-    expect(onUserSigned).toHaveBeenCalledExactlyOnceWith(zeroHash);
-    expect(onFailed).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'cancel-redeem-request-transaction-reverted' when transaction reverts", async function () {
-    const receipt = {
-      status: "reverted",
-    } as TransactionReceipt;
-
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue(receipt);
-
-    const { emitter, promise } = cancelRedeemRequest(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onPreCancel = vi.fn();
-    const onUserSigned = vi.fn();
-    const onReverted = vi.fn();
-    const onSucceeded = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("pre-cancel-redeem-request", onPreCancel);
-    emitter.on("user-signed-cancel-redeem-request", onUserSigned);
-    emitter.on("cancel-redeem-request-transaction-reverted", onReverted);
-    emitter.on("cancel-redeem-request-transaction-succeeded", onSucceeded);
-    emitter.on("cancel-redeem-request-settled", onSettled);
-
-    await promise;
-
-    expect(onPreCancel).toHaveBeenCalledOnce();
-    expect(onUserSigned).toHaveBeenCalledExactlyOnceWith(zeroHash);
-    expect(onReverted).toHaveBeenCalledExactlyOnceWith(receipt);
-    expect(onSucceeded).not.toHaveBeenCalled();
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'cancel-redeem-request-transaction-succeeded' on success", async function () {
-    const receipt = {
-      status: "success",
-    } as TransactionReceipt;
-
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue(receipt);
-
-    const { emitter, promise } = cancelRedeemRequest(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onPreCancel = vi.fn();
-    const onUserSigned = vi.fn();
-    const onSucceeded = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("pre-cancel-redeem-request", onPreCancel);
-    emitter.on("user-signed-cancel-redeem-request", onUserSigned);
-    emitter.on("cancel-redeem-request-transaction-succeeded", onSucceeded);
-    emitter.on("cancel-redeem-request-settled", onSettled);
-
-    await promise;
-
-    expect(onPreCancel).toHaveBeenCalledOnce();
-    expect(onUserSigned).toHaveBeenCalledExactlyOnceWith(zeroHash);
-    expect(onSucceeded).toHaveBeenCalledExactlyOnceWith(receipt);
-    expect(writeContract).toHaveBeenCalledOnce();
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'unexpected-error' when an unexpected error occurs", async function () {
-    vi.mocked(writeContract).mockImplementation(function () {
-      throw new Error("Unexpected");
-    });
-
-    const { emitter, promise } = cancelRedeemRequest(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onUnexpectedError = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("unexpected-error", onUnexpectedError);
-    emitter.on("cancel-redeem-request-settled", onSettled);
-
-    await promise;
-
-    expect(onUnexpectedError).toHaveBeenCalledExactlyOnceWith(
-      expect.any(Error),
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
   });
 });

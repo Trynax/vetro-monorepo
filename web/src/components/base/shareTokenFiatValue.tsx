@@ -10,6 +10,7 @@ import { mainnet } from "viem/chains";
 
 type Props = {
   customFormatter?: ComponentProps<typeof RenderFiatValue>["customFormatter"];
+  queryStatus?: ComponentProps<typeof RenderFiatValue>["queryStatus"];
   token: Token;
   value: bigint | undefined;
 };
@@ -30,13 +31,18 @@ const findStakingVaultAddress = (shareSymbol: string) =>
       t.extensions?.isVaultShare,
   )?.address;
 
-export function ShareTokenFiatValue({ customFormatter, token, value }: Props) {
+export function ShareTokenFiatValue({
+  customFormatter,
+  queryStatus,
+  token,
+  value,
+}: Props) {
   const client = useEthereumClient();
   const queryClient = useQueryClient();
 
   const { data, status } = useQuery<Result>({
     enabled: !!client && value !== undefined,
-    placeholderData: (prev) => prev,
+    placeholderData: (prev) => (value === undefined ? undefined : prev),
     async queryFn() {
       const stakingVaultAddress = findStakingVaultAddress(token.symbol)!;
       const [peggedToken, assetsValue] = await Promise.all([
@@ -62,7 +68,7 @@ export function ShareTokenFiatValue({ customFormatter, token, value }: Props) {
   return (
     <RenderFiatValue
       customFormatter={customFormatter}
-      queryStatus={status}
+      queryStatus={queryStatus === "error" ? queryStatus : status}
       token={data?.peggedToken}
       value={data?.assetsValue}
     />

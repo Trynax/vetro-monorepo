@@ -19,13 +19,8 @@ import {
   parseEventLogs,
   parseUnits,
 } from "viem";
-import {
-  getBlock,
-  getTransactionReceipt,
-  waitForTransactionReceipt,
-  writeContract,
-} from "viem/actions";
-import { approve, balanceOf } from "viem-erc20/actions";
+import { getBlock, getTransactionReceipt } from "viem/actions";
+import { balanceOf } from "viem-erc20/actions";
 
 import { fastForwardTime } from "../scripts/fastForwardTime.ts";
 import { setCooldownEnabled } from "../scripts/setCooldownEnabled.ts";
@@ -33,13 +28,19 @@ import { whitelistInstantWithdraw } from "../scripts/whitelistInstantWithdraw.ts
 import type { ExitTicket } from "../src/pages/earn/types.ts";
 import { formatNumber } from "../src/utils/format.ts";
 
+import { ANVIL_URL, createEthereumClient } from "./anvil";
 import {
-  ANVIL_URL,
-  createEthereumClient,
-  createTestWalletClient,
-} from "./anvil";
+  openVusdPoolDetails,
+  readSavedFlowStatuses,
+  requestWithdraw,
+  stake,
+} from "./earnSeed";
 import { test } from "./fixtures/wallet";
-import { getMainnetToken, waitForBalance } from "./helpers";
+import {
+  expectDrawerToClose,
+  getMainnetToken,
+  waitForBalance,
+} from "./helpers";
 
 const vusd = getMainnetToken("VUSD");
 const sVusd = getMainnetToken("sVUSD");
@@ -71,28 +72,6 @@ const sumTransfersTo = ({
 const depositEvent = parseAbiItem(
   "event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)",
 );
-
-async function openVusdPoolDetails(page: Page) {
-  await page.goto("/earn");
-
-  // The mock wallet auto-connects silently via EIP-6963 (see fixtures/wallet),
-  // so just wait for the header button to switch from "Connect wallet" to the
-  // 0x… short address — don't open the RainbowKit connect modal.
-  await expect(
-    page.getByRole("button", { name: /^0x[a-f0-9]{4}/i }),
-  ).toBeVisible({ timeout: 30_000 });
-
-  const vusdPool = page
-    .locator("div")
-    .filter({ has: page.getByText("VUSD", { exact: true }) })
-    .filter({ has: page.getByRole("link", { name: "Pool details" }) })
-    .last();
-  await vusdPool.getByRole("link", { name: "Pool details" }).click();
-
-  await expect(
-    page.getByRole("heading", { level: 1, name: /variable yield/i }),
-  ).toBeVisible();
-}
 
 async function expectPositionShares({
   page,
@@ -195,9 +174,9 @@ test("deposit VUSD into the Earn pool", async function ({
   });
   expect(svusdAfter - svusdBefore).toBe(svusdMinted);
 
-  await expect(
+  await expectDrawerToClose(
     page.getByRole("heading", { name: "Deposit in progress" }),
-  ).toBeHidden({ timeout: 15_000 });
+  );
 
   await expectPositionShares({ page, shares: svusdAfter });
 
@@ -225,39 +204,6 @@ const WITHDRAW_AMOUNT = parseUnits(WITHDRAW_DISPLAY, vusd.decimals);
 const withdrawEvent = parseAbiItem(
   "event Withdraw(address indexed sender, address indexed receiver, address indexed owner, uint256 assets, uint256 shares)",
 );
-
-// Give the test account a real staked position by actually depositing the
-// vault's pegged token (approve + deposit) as the test account, signing directly
-// against Anvil rather than through the browser mock wallet.
-async function stake({
-  assets,
-  token,
-  vaultAddress,
-}: {
-  assets: bigint;
-  token: Address;
-  vaultAddress: Address;
-}) {
-  const walletClient = createTestWalletClient();
-
-  const approvalHash = await approve(walletClient, {
-    address: token,
-    amount: assets,
-    spender: vaultAddress,
-  });
-  await waitForTransactionReceipt(walletClient, { hash: approvalHash });
-
-  const depositHash = await writeContract(walletClient, {
-    abi: stakingVaultAbi,
-    address: vaultAddress,
-    args: [assets, TEST_ADDRESS],
-    functionName: "deposit",
-  });
-  const receipt = await waitForTransactionReceipt(walletClient, {
-    hash: depositHash,
-  });
-  expect(receipt.status).toBe("success");
-}
 
 test("withdraw VUSD from the Earn pool (whitelisted one-step exit)", async function ({
   page,
@@ -402,13 +348,13 @@ test("withdraw VUSD from the Earn pool (two-step cooldown exit)", async function
   });
 
   // The progress drawer auto-closes ~2s after success.
-  await expect(
+  await expectDrawerToClose(
     page.getByRole("heading", { name: "Withdrawal in progress" }),
-  ).toBeHidden({ timeout: 15_000 });
+  );
 
   // Read the request tx: WithdrawRequested carries the requestId, the locked
   // shares/assets, and the on-chain claimableAt. This is the same event
-  // useStakeWithdraw parses to build its optimistic ticket.
+  // the earn.withdraw flow parses to build its optimistic ticket.
   expect(walletTxHashes).toHaveLength(1);
   const requestTxHash = walletTxHashes[0];
   const requestReceipt = await getTransactionReceipt(publicClient, {
@@ -450,6 +396,8 @@ test("withdraw VUSD from the Earn pool (two-step cooldown exit)", async function
     shares: shares.toString(),
     stakingVaultAddress: sVusdAddress,
   };
+
+  expect(await readSavedFlowStatuses(page)).toEqual(["waiting"]);
 
   // Cooldown state — mock returns the ticket with its real (future)
   // claimableAt. The exit-tickets table lives on the Earn page, not on the
@@ -494,9 +442,16 @@ test("withdraw VUSD from the Earn pool (two-step cooldown exit)", async function
   await expect(rowWithdrawButton).toBeEnabled();
   await rowWithdrawButton.click();
 
+  const withdrawDrawer = page.getByRole("dialog", {
+    name: "Withdrawal in progress",
+  });
+  await expect(withdrawDrawer).toBeVisible();
+
   await expect(page.getByText("Withdrawal complete")).toBeVisible({
     timeout: 40_000,
   });
+  await expectDrawerToClose(withdrawDrawer);
+  expect(await readSavedFlowStatuses(page)).toEqual([]);
 
   // Confirm the payout against the claim tx itself: sum the VUSD transferred to
   // the receiver in the claim receipt. walletTxHashes ends with the claim tx
@@ -513,7 +468,7 @@ test("withdraw VUSD from the Earn pool (two-step cooldown exit)", async function
   });
   expect(vusdReceived).toBeGreaterThan(0n);
 
-  // useClaimWithdraw optimistically sets claimTxHash on the cached ticket, so the
+  // The earn.withdraw flow sets claimTxHash on the cached ticket, so the
   // row flips to "Withdrawn". Mirror that onto the mocked endpoint too, so a
   // background refetch can't overwrite the optimistic state and revert the row
   // back to "ready".
@@ -539,49 +494,6 @@ test("withdraw VUSD from the Earn pool (two-step cooldown exit)", async function
     timeout: 10_000,
   });
 });
-
-// Queue an exit ticket for the test account without going through the UI: the
-// request → cooldown flow is already covered by the two-step test above, so this
-// signs the request straight against Anvil and returns the WithdrawRequested
-// args the exit-tickets API would have indexed.
-async function requestWithdraw({
-  assets,
-  vaultAddress,
-}: {
-  assets: bigint;
-  vaultAddress: Address;
-}) {
-  const walletClient = createTestWalletClient();
-
-  // One block after the deposit, the gas estimate still sees a zero yield drip
-  // while the mined tx sees a non-zero one — the request then runs out of gas.
-  // Forwarding the clock puts both on the same side of the drip.
-  await fastForwardTime({ forkUrl: ANVIL_URL, seconds: 60 });
-
-  const requestHash = await writeContract(walletClient, {
-    abi: stakingVaultAbi,
-    address: vaultAddress,
-    args: [assets, TEST_ADDRESS],
-    functionName: "requestWithdraw",
-  });
-  const receipt = await waitForTransactionReceipt(walletClient, {
-    hash: requestHash,
-  });
-  expect(receipt.status).toBe("success");
-
-  const requestLogs = parseEventLogs({
-    abi: stakingVaultAbi,
-    args: { owner: TEST_ADDRESS },
-    eventName: "WithdrawRequested",
-    logs: receipt.logs,
-  });
-  expect(requestLogs).toHaveLength(1);
-
-  return {
-    ...requestLogs[0].args,
-    requestTxHash: receipt.transactionHash,
-  };
-}
 
 test("delete an exit ticket while it is in cooldown", async function ({
   page,
@@ -673,7 +585,7 @@ test("delete an exit ticket while it is in cooldown", async function ({
   // request were seeded with a separate client.
   expect(walletTxHashes).toHaveLength(1);
 
-  // useCancelWithdraw optimistically drops the ticket from the cache; mirror the
+  // The earn.cancel-withdraw flow drops the ticket from the cache; mirror the
   // cancellation onto the mocked endpoint too.
   exitTicketsBody = [
     { ...exitTicketsBody[0], cancelTxHash: walletTxHashes[0] },
@@ -892,7 +804,7 @@ test("withdraw all the ready exit tickets", async function ({
   expect(isAddressEqual(vusdClaimReceipt.to!, sVusdAddress)).toBe(true);
   expect(isAddressEqual(vetBtcClaimReceipt.to!, sVetBtcAddress)).toBe(true);
 
-  // useClaimWithdrawBatch optimistically sets claimTxHash on each claimed
+  // The earn.claim-all flow sets claimTxHash on each claimed
   // ticket, so their rows flip to "Withdrawn". Mirror that onto the mocked
   // endpoint as soon as the hashes are known, so a background refetch can't
   // revert them back to "ready" while the assertions below run.
@@ -939,9 +851,9 @@ test("withdraw all the ready exit tickets", async function ({
     }),
   ).toEqual([]);
 
-  await expect(
+  await expectDrawerToClose(
     page.getByRole("heading", { name: "Withdrawing all exit tickets" }),
-  ).toBeHidden({ timeout: 15_000 });
+  );
 
   await expect(exitTickets.getByText("Withdrawn")).toHaveCount(3);
   await expect(exitTickets.getByText("Cooldown in progress")).toHaveCount(1);

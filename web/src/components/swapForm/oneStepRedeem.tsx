@@ -1,43 +1,44 @@
 import { useNativeBalance } from "@hemilabs/react-hooks/useNativeBalance";
 import { useNeedsApproval } from "@hemilabs/react-hooks/useNeedsApproval";
 import { useTokenBalance } from "@hemilabs/react-hooks/useTokenBalance";
-import type { FetchStatus, QueryStatus } from "@tanstack/react-query";
 import { ApproveSection } from "components/approveSection";
 import { RenderFiatValue } from "components/base/fiatValue";
-import { Toast } from "components/base/toast";
 import { FormSection, FormSectionItem } from "components/feesContainer";
 import { SetMaxErc20Balance } from "components/setMaxErc20Balance";
 import { TokenDropdown } from "components/tokenDropdown";
 import { TokenInput } from "components/tokenInput";
 import { TokenBalance } from "components/tokenInput/tokenBalance";
 import { TokenSelectorReadOnly } from "components/tokenSelectorReadOnly";
-import { useActivityTracking } from "hooks/useActivityTracking";
+import { useEthereumClient } from "hooks/useEthereumClient";
+import { useEthereumWalletClient } from "hooks/useEthereumWalletClient";
 import { useMaxWithdraw } from "hooks/useMaxWithdraw";
 import { usePreviewRedeem } from "hooks/usePreviewRedeem";
-import { useRedeem } from "hooks/useRedeem";
 import { useRedeemFee } from "hooks/useRedeemFee";
+import { useStartFlow } from "hooks/useStartFlow";
 import { useSwapRedeemFees } from "hooks/useSwapRedeemFees";
 import { useTokenConfig } from "hooks/useTokenConfig";
 import { useTotalRedeemFees } from "hooks/useTotalRedeemFees";
 import { mainnet } from "networks/mainnet";
-import { type FormEvent, useCallback, useState } from "react";
+import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { TokenWithGateway } from "types";
 import { applyBps } from "utils/bigint";
-import { formatFiatNumberRoundDown, formatNumber } from "utils/format";
+import { formatFiatNumberRoundDown } from "utils/format";
 import { getInputError } from "utils/inputError";
 import { applySlippage } from "utils/slippage";
 import { formatAmount } from "utils/token";
 import { isAddressEqual, parseUnits } from "viem";
+import { useAccount } from "wagmi";
 
 import { Form } from "./form";
 import { OutputLabel } from "./outputLabel";
 import { RedeemQueueSection } from "./redeemQueueSection";
 import { SlippageSettings } from "./slippageSettings";
 import { SubmitButton } from "./submitButton";
+import { getSwapActivity } from "./swapActivity";
 import { SwapFees } from "./swapFees";
-import { type RedeemFlowStatus, SwapRedeemDrawer } from "./swapRedeemDrawer";
 import { TreasuryReserves } from "./treasuryReserves";
+import { isSwapEntry } from "./useSwapInProgress";
 
 type Props = {
   amountBigInt: bigint;
@@ -79,26 +80,10 @@ export function OneStepRedeem({
   whitelistedTokens,
 }: Props) {
   const { t } = useTranslation();
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [flowStatus, setFlowStatus] = useState<RedeemFlowStatus>("idle");
-  const [showToast, setShowToast] = useState(false);
-  const [toastData, setToastData] = useState({
-    fromAmount: "",
-    fromSymbol: "",
-    toAmount: "",
-    toSymbol: "",
-  });
-  const [startedWithApproval, setStartedWithApproval] = useState(false);
-
-  const handleDrawerClose = useCallback(
-    function handleDrawerClose() {
-      setIsDrawerOpen(false);
-      if (flowStatus === "redeemed") {
-        onReset();
-      }
-    },
-    [flowStatus, onReset],
-  );
+  const { address: account } = useAccount();
+  const { data: walletClient } = useEthereumWalletClient();
+  const publicClient = useEthereumClient();
+  const { mutate: runFlow } = useStartFlow("gateway.redeem");
 
   const { data: fromTokenBalance } = useTokenBalance({
     address: fromToken.address,
@@ -148,65 +133,6 @@ export function OneStepRedeem({
       ? undefined
       : applySlippage({ preview: redeemPreview, slippage });
 
-  const { onCompleted, onFailed, onPending, onTransactionHash } =
-    useActivityTracking({
-      page: "swap",
-      text: t("pages.swap.activity.swap-text", {
-        fromAmount: fromInputValue,
-        fromSymbol: fromToken.symbol,
-        toAmount: outputValue,
-        toSymbol: toToken.symbol,
-      }),
-      title: t("nav.swap"),
-    });
-
-  const redeemMutation = useRedeem({
-    approveAmount,
-    onEmitter(emitter) {
-      const handleFailure = function () {
-        onFailed();
-        setFlowStatus("redeem-error");
-      };
-
-      emitter.on("user-signed-approval", () => setFlowStatus("approving"));
-      emitter.on("approve-transaction-succeeded", () =>
-        setFlowStatus("approved"),
-      );
-      emitter.on("approve-transaction-reverted", () =>
-        setFlowStatus("approve-error"),
-      );
-      emitter.on("user-signing-approval-error", () =>
-        setFlowStatus("approve-error"),
-      );
-      emitter.on("pre-redeem", () => setFlowStatus("redeem-ready"));
-      emitter.on("user-signed-redeem", function (hash) {
-        onTransactionHash(hash);
-        onPending();
-        setFlowStatus("redeeming");
-      });
-      emitter.on("redeem-transaction-succeeded", function () {
-        onCompleted();
-        setFlowStatus("redeemed");
-        setToastData({
-          fromAmount: formatNumber(fromInputValue),
-          fromSymbol: fromToken.symbol,
-          toAmount: formatNumber(outputValue),
-          toSymbol: toToken.symbol,
-        });
-        setShowToast(true);
-      });
-      emitter.on("redeem-transaction-reverted", handleFailure);
-      emitter.on("redeem-failed", handleFailure);
-      emitter.on("user-signing-redeem-error", handleFailure);
-      emitter.on("redeem-failed-validation", handleFailure);
-      emitter.on("unexpected-error", handleFailure);
-    },
-    peggedToken: fromToken,
-    peggedTokenIn: amountBigInt,
-    slippage,
-    tokenOut: toToken.address,
-  });
-
   const inputError = getInputError({
     amount: amountBigInt,
     maxWithdraw,
@@ -215,7 +141,7 @@ export function OneStepRedeem({
     tokenBalance: fromTokenBalance,
   });
 
-  const networkFeeQueryData = useSwapRedeemFees({
+  const networkFee = useSwapRedeemFees({
     amount: amountBigInt,
     approveAmount,
     fromToken,
@@ -237,12 +163,6 @@ export function OneStepRedeem({
     tokenOut: toToken.address,
   });
 
-  const networkFee = {
-    data: networkFeeQueryData.fees,
-    fetchStatus: (amountBigInt > 0n ? "fetching" : "idle") as FetchStatus,
-    status: (networkFeeQueryData.isError ? "error" : "pending") as QueryStatus,
-  };
-
   const balancesLoaded =
     nativeBalance !== undefined && fromTokenBalance !== undefined;
 
@@ -252,24 +172,56 @@ export function OneStepRedeem({
     tokenConfig === undefined ||
     (maxWithdraw === undefined && !isMaxWithdrawError);
 
-  const handleRetry = function () {
-    setFlowStatus(startedWithApproval ? "approving" : "redeem-ready");
-    redeemMutation.mutate();
-  };
-
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (
-      !inputError &&
-      needsApproval !== undefined &&
-      tokenConfig?.withdrawActive &&
-      redeemPreview !== undefined
+      inputError ||
+      needsApproval === undefined ||
+      !tokenConfig?.withdrawActive ||
+      redeemPreview === undefined ||
+      minAmountOut === undefined ||
+      !account ||
+      !walletClient ||
+      !publicClient
     ) {
-      setStartedWithApproval(!!needsApproval);
-      setFlowStatus(needsApproval ? "approving" : "redeem-ready");
-      redeemMutation.mutate();
-      setIsDrawerOpen(true);
+      return;
     }
+    const { activity, toast } = getSwapActivity({
+      fromAmount: fromInputValue,
+      fromToken,
+      t,
+      toAmount: outputValue,
+      toToken,
+    });
+    runFlow({
+      input: {
+        address: fromToken.gatewayAddress,
+        approveAmount: approveAmount ?? amountBigInt,
+        minAmountOut,
+        peggedToken: fromToken.address,
+        peggedTokenIn: amountBigInt,
+        receiver: account,
+        slippage,
+        tokenOut: toToken.address,
+      },
+      meta: {
+        fromAmount: fromInputValue,
+        fromToken,
+        outputAmount: redeemPreview,
+        outputValue,
+        source: "form",
+        startedWithApproval: needsApproval,
+        toToken,
+        tracked: [{ activity, stepId: "redeem", toast }],
+        type: "gateway.redeem",
+      },
+      onEvents(emitter) {
+        emitter.on("flow-succeeded", onReset);
+      },
+      publicClient,
+      replaces: isSwapEntry,
+      walletClient,
+    });
   }
 
   return (
@@ -368,35 +320,6 @@ export function OneStepRedeem({
         showTopBorder={amountBigInt !== 0n}
         whitelistedTokens={whitelistedTokens}
       />
-      {isDrawerOpen && flowStatus !== "idle" && (
-        <SwapRedeemDrawer
-          flowStatus={flowStatus}
-          fromAmount={fromInputValue}
-          fromToken={fromToken}
-          isOutputError={isPreviewError}
-          networkFee={networkFee}
-          onClose={handleDrawerClose}
-          onRetry={handleRetry}
-          oracleToken={toToken.address}
-          outputAmount={redeemPreview}
-          outputValue={outputValue}
-          protocolFee={protocolFeeQueryData}
-          showApproveStep={startedWithApproval}
-          totalFees={totalRedeemFeesQueryData}
-          toToken={toToken}
-          unitPreview={unitRedeemPreview}
-        />
-      )}
-      {showToast && (
-        <Toast
-          description={t(
-            "pages.swap.toast.swap-success-description",
-            toastData,
-          )}
-          onClose={() => setShowToast(false)}
-          title={t("pages.swap.toast.swap-success-title")}
-        />
-      )}
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { TEST_ADDRESS } from "@hemilabs/anvil-fork-setup/utils";
-import { expect } from "@playwright/test";
+import { type Locator, expect } from "@playwright/test";
 import { knownTokens } from "@vetro-protocol/core";
 import type { Address } from "viem";
 import { mainnet } from "viem/chains";
@@ -33,3 +33,12 @@ export const waitForBalance = ({
     () => balanceOf(client, { account: TEST_ADDRESS, address: token }),
     { timeout: 20_000 },
   );
+
+/**
+ * Waits for a progress drawer to close by itself after a success. The drawer
+ * stays open while the pointer is on it, and it can open under the pointer.
+ */
+export async function expectDrawerToClose(drawer: Locator) {
+  await drawer.page().mouse.move(0, 0);
+  await expect(drawer).toBeHidden({ timeout: 15_000 });
+}

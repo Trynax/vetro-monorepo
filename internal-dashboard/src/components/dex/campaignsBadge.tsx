@@ -1,3 +1,7 @@
+import {
+  type CampaignSource,
+  campaignSourceLabels,
+} from "../../config/campaignSources";
 import { usePoolCampaigns } from "../../hooks/usePoolCampaigns";
 import {
   campaignLabel,
@@ -46,13 +50,9 @@ const SourceCount = ({
 );
 
 export const CampaignsBadge = function ({ poolId }: { poolId: string }) {
-  const {
-    data: campaigns,
-    dataUpdatedAt,
-    error,
-  } = usePoolCampaigns({ poolId });
+  const { data, dataUpdatedAt, error, isError } = usePoolCampaigns({ poolId });
 
-  if (!campaigns) {
+  if (!data) {
     return (
       <span className="inline-flex shrink-0 items-center">
         {error ? (
@@ -66,8 +66,23 @@ export const CampaignsBadge = function ({ poolId }: { poolId: string }) {
     );
   }
 
+  const { campaigns } = data;
+  const unavailableSources: CampaignSource[] = isError
+    ? ["merkl", "stakeDao"]
+    : data.unavailableSources;
+  const unavailableWarning =
+    unavailableSources.length > 0 ? (
+      <Tooltip
+        label={`${unavailableSources
+          .map((source) => campaignSourceLabels[source])
+          .join(" and ")} couldn't load`}
+      >
+        <CircleWarningIcon size={20} />
+      </Tooltip>
+    ) : null;
+
   if (campaigns.length === 0) {
-    return null;
+    return unavailableWarning;
   }
 
   const nowSeconds = dataUpdatedAt / 1000;
@@ -85,6 +100,7 @@ export const CampaignsBadge = function ({ poolId }: { poolId: string }) {
           nowSeconds={nowSeconds}
         />
       ))}
+      {unavailableWarning}
       {endingSoon.length > 0 ? (
         <Tooltip
           label={

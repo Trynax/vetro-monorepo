@@ -10,7 +10,6 @@ const mockToken1: BridgeableToken = {
   logoURI: "https://example.com/vusd.svg",
   name: "Vetro USD",
   oftAdapterAddress: "0xFc8Acf5ef1E8839Ec94151740CfEd95D7E579Afb",
-  sharedDecimals: 6,
   symbol: "VUSD",
 };
 
@@ -20,7 +19,6 @@ const mockToken2: BridgeableToken = {
   decimals: 18,
   logoURI: "https://example.com/vusd.svg",
   name: "Vetro USD",
-  sharedDecimals: 6,
   symbol: "VUSD",
 };
 
@@ -30,7 +28,6 @@ const mockToken3: BridgeableToken = {
   decimals: 18,
   logoURI: "https://example.com/vusd.svg",
   name: "Vetro USD",
-  sharedDecimals: 6,
   symbol: "VUSD",
 };
 
@@ -41,7 +38,6 @@ const mockSvusdToken1: BridgeableToken = {
   logoURI: "https://example.com/svusd.svg",
   name: "Staked Vetro USD",
   oftAdapterAddress: "0x968563eeD04e0289ccC79d7029bFc79F040605f0",
-  sharedDecimals: 6,
   symbol: "sVUSD",
 };
 
@@ -51,7 +47,6 @@ const mockSvusdToken2: BridgeableToken = {
   decimals: 18,
   logoURI: "https://example.com/svusd.svg",
   name: "Staked Vetro USD",
-  sharedDecimals: 6,
   symbol: "sVUSD",
 };
 

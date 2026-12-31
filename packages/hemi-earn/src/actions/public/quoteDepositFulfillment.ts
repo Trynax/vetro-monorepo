@@ -6,7 +6,7 @@ import { hemiEarnAgentAbi } from "../../abi/hemiEarnAgentAbi.ts";
 
 // Native fee the Agent needs to send its fulfillment OFT back to Hemi; the caller
 // folds it into requestDeposit's msg.value via quoteDeposit.
-export const quoteDepositFulfillment = async function (
+export async function quoteDepositFulfillment(
   client: Client,
   {
     address,
@@ -32,4 +32,4 @@ export const quoteDepositFulfillment = async function (
     args: [remoteShare],
     functionName: "quoteDepositFulfillment",
   });
-};
+}

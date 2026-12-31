@@ -16,7 +16,7 @@ export const buildSendParam = ({
   composeMsg: "0x" as const,
   dstEid: getLayerZeroEid(destinationChainId),
   extraOptions: "0x" as const,
-  minAmountLD: minAmount ?? amount,
+  minAmountLD: minAmount,
   oftCmd: "0x" as const,
   to: addressToBytes32(recipient),
 });

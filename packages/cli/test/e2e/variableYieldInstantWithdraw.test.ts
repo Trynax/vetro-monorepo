@@ -4,6 +4,7 @@ import {
   type Address,
   type Hex,
   decodeFunctionData,
+  encodeFunctionData,
   erc4626Abi,
   formatUnits,
   isAddressEqual,
@@ -362,6 +363,33 @@ describe("variable-yield instant-withdraw", function () {
     });
   });
 
+  it("prints the calldata for an account that is not whitelisted with --skip-state-checks", async function () {
+    await withSnapshot({
+      rpcUrl,
+      async run() {
+        await setWhitelisted(false);
+
+        const { exitCode, stderr } = await runCliRaw(instantWithdrawArgs());
+        expect(exitCode).toBe(1);
+        expect(JSON.parse(stderr).error).toBe(
+          `"${TEST_ADDRESS}" cannot withdraw with no cooldown on the vault of "${vusd.symbol}"; use unstake instead`,
+        );
+
+        const request = await runCli<TransactionRequest>([
+          ...instantWithdrawArgs(),
+          "--skip-state-checks",
+        ]);
+        expect(request.data).toBe(
+          encodeFunctionData({
+            abi: erc4626Abi,
+            args: [parseUnits(amount, vusd.decimals), receiver, TEST_ADDRESS],
+            functionName: "withdraw",
+          }),
+        );
+      },
+    });
+  });
+
   it("rejects a token that is not pegged or share", async function () {
     const { exitCode, stderr } = await runCliRaw(
       instantWithdrawArgs({ token: usdc.symbol }),
@@ -419,6 +447,17 @@ describe("variable-yield instant-withdraw", function () {
     );
     expect(exitCode).toBe(1);
     expect(stderr).toContain('Invalid address: "notanaddress"');
+  });
+
+  it("rejects the zero address as --account, also with --skip-state-checks", async function () {
+    const { exitCode, stderr } = await runCliRaw([
+      ...instantWithdrawArgs({ account: zeroAddress }),
+      "--skip-state-checks",
+    ]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(
+      `Account cannot be the zero address: "${zeroAddress}"`,
+    );
   });
 
   it.for([

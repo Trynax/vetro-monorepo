@@ -1,329 +1,154 @@
 import { getTokenConfig } from "@vetro-protocol/treasury/actions";
-import { EventEmitter } from "events";
-import { toPromiseEvent } from "to-promise-event";
 import {
   type Address,
-  type TransactionReceipt,
-  type WalletClient,
+  type Client,
   encodeFunctionData,
   isAddress,
   isAddressEqual,
   zeroAddress,
 } from "viem";
-import { waitForTransactionReceipt, writeContract } from "viem/actions";
-import { allowance, approve } from "viem-erc20/actions";
+import { getBlock, writeContract } from "viem/actions";
 
 import { gatewayAbi } from "../../abi/gatewayAbi.ts";
-import type { RedeemEvents } from "../../types.ts";
 import { getMaxWithdraw } from "../public/getMaxWithdraw.ts";
-import { getPeggedToken } from "../public/getPeggedToken.ts";
+import { getRedeemRequest } from "../public/getRedeemRequest.ts";
 import { getTreasury } from "../public/getTreasury.ts";
 import { getWithdrawalDelayEnabled } from "../public/getWithdrawalDelayEnabled.ts";
 import { isInstantRedeemWhitelisted } from "../public/isInstantRedeemWhitelisted.ts";
 
 export type RedeemParams = {
-  approveAmount?: bigint;
-  gatewayAddress: Address;
+  address: Address;
   minAmountOut: bigint;
   peggedTokenIn: bigint;
   receiver: Address;
   tokenOut: Address;
 };
 
-const canRedeem = async function ({
-  approveAmount,
-  client,
-  gatewayAddress,
+export function validateRedeem({
+  address,
   minAmountOut,
   peggedTokenIn,
   receiver,
   tokenOut,
-}: {
-  approveAmount: bigint;
-  client: WalletClient;
-  gatewayAddress: Address;
-  minAmountOut: bigint;
-  peggedTokenIn: bigint;
-  receiver: Address;
-  tokenOut: Address;
-}): Promise<{
-  canRedeem: boolean;
-  reason?: string;
-}> {
-  // Validate client
-  if (!client) {
-    return {
-      canRedeem: false,
-      reason: "Client is not defined",
-    };
+}: RedeemParams) {
+  if (!address || !isAddress(address)) {
+    return "Invalid gateway address";
   }
-  if (!client.chain) {
-    return {
-      canRedeem: false,
-      reason: "Chain is not defined on wallet client",
-    };
+  if (isAddressEqual(address, zeroAddress)) {
+    return "Gateway address cannot be zero address";
   }
-  // Validate client has required properties
-  if (!client.account) {
-    return {
-      canRedeem: false,
-      reason: "Client must have an account",
-    };
-  }
-  // Validate gateway address
-  if (!gatewayAddress || !isAddress(gatewayAddress)) {
-    return {
-      canRedeem: false,
-      reason: "Invalid gateway address",
-    };
-  }
-  if (isAddressEqual(gatewayAddress, zeroAddress)) {
-    return {
-      canRedeem: false,
-      reason: "Gateway address cannot be zero address",
-    };
-  }
-  // Validate tokenOut address
   if (!tokenOut || !isAddress(tokenOut)) {
-    return {
-      canRedeem: false,
-      reason: "Invalid token address",
-    };
+    return "Invalid token address";
   }
   if (isAddressEqual(tokenOut, zeroAddress)) {
-    return {
-      canRedeem: false,
-      reason: "Token address cannot be zero address",
-    };
+    return "Token address cannot be zero address";
   }
-
-  // Validate receiver address
   if (!receiver || !isAddress(receiver)) {
-    return {
-      canRedeem: false,
-      reason: "Invalid receiver address",
-    };
+    return "Invalid receiver address";
   }
   if (isAddressEqual(receiver, zeroAddress)) {
-    return {
-      canRedeem: false,
-      reason: "Receiver address cannot be zero address",
-    };
+    return "Receiver address cannot be zero address";
   }
-
-  // Validate peggedTokenIn
   if (typeof peggedTokenIn !== "bigint") {
-    return {
-      canRedeem: false,
-      reason: "Amount must be a bigint",
-    };
+    return "Amount must be a bigint";
   }
   if (peggedTokenIn <= 0n) {
-    return {
-      canRedeem: false,
-      reason: "Amount must be greater than 0",
-    };
+    return "Amount must be greater than 0";
   }
-
-  // Validate minAmountOut
   if (typeof minAmountOut !== "bigint") {
-    return {
-      canRedeem: false,
-      reason: "Minimum output must be a bigint",
-    };
+    return "Minimum output must be a bigint";
   }
   if (minAmountOut < 0n) {
-    return {
-      canRedeem: false,
-      reason: "Minimum output cannot be negative",
-    };
+    return "Minimum output cannot be negative";
   }
-  // Validate approveAmount
-  if (approveAmount < peggedTokenIn) {
-    return {
-      canRedeem: false,
-      reason: "Approve amount must be greater than or equal to amount",
-    };
+  return undefined;
+}
+
+const checkRedeemPermission = async function (
+  client: Client,
+  {
+    account,
+    address,
+    peggedTokenIn,
+  }: { account: Address; address: Address; peggedTokenIn: bigint },
+) {
+  const [[amountLocked, claimableAt], delayEnabled, whitelisted, block] =
+    await Promise.all([
+      getRedeemRequest(client, { address, user: account }),
+      getWithdrawalDelayEnabled(client, { address }),
+      isInstantRedeemWhitelisted(client, { account, address }),
+      getBlock(client),
+    ]);
+  if (!delayEnabled || whitelisted) {
+    return undefined;
   }
-
-  const [{ withdrawActive }, maxWithdrawable] = await Promise.all([
-    getTreasury(client, { address: gatewayAddress }).then((treasury) =>
-      getTokenConfig(client, { address: treasury, token: tokenOut }),
-    ),
-    getMaxWithdraw(client, { address: gatewayAddress, tokenOut }),
-  ]);
-
-  if (!withdrawActive) {
-    return {
-      canRedeem: false,
-      reason: "Withdrawals are not active for this token",
-    };
+  if (claimableAt === 0n) {
+    return "Instant redeem is not allowed";
   }
-
-  if (minAmountOut > maxWithdrawable) {
-    return {
-      canRedeem: false,
-      reason: "Not enough balance in treasury",
-    };
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  if ((block.timestamp > now ? block.timestamp : now) < claimableAt) {
+    return "Redeem request is not claimable yet";
   }
-
-  return { canRedeem: true };
+  return peggedTokenIn > amountLocked
+    ? "Amount is more than the locked amount"
+    : undefined;
 };
 
-const runRedeem = (
-  walletClient: WalletClient,
-  {
-    approveAmount,
-    gatewayAddress,
-    minAmountOut,
-    peggedTokenIn,
-    receiver,
-    tokenOut,
-  }: RedeemParams,
-) =>
-  async function (emitter: EventEmitter<RedeemEvents>) {
-    const resolvedApproveAmount = approveAmount ?? peggedTokenIn;
-    try {
-      const { canRedeem: canRedeemFlag, reason } = await canRedeem({
-        approveAmount: resolvedApproveAmount,
-        client: walletClient,
-        gatewayAddress,
-        minAmountOut,
-        peggedTokenIn,
-        receiver,
-        tokenOut,
-      });
+export async function checkRedeem(
+  client: Client,
+  { account, ...params }: RedeemParams & { account: Address },
+) {
+  const reason = validateRedeem(params);
+  if (reason) {
+    return reason;
+  }
+  const { address, minAmountOut, peggedTokenIn, tokenOut } = params;
+  const [{ withdrawActive }, maxWithdraw, permissionReason] = await Promise.all(
+    [
+      getTreasury(client, { address }).then((treasury) =>
+        getTokenConfig(client, { address: treasury, token: tokenOut }),
+      ),
+      getMaxWithdraw(client, { address, tokenOut }),
+      checkRedeemPermission(client, { account, address, peggedTokenIn }),
+    ],
+  );
+  if (!withdrawActive) {
+    return "Withdrawals are not active for this token";
+  }
+  if (minAmountOut > maxWithdraw) {
+    return "Not enough balance in treasury";
+  }
+  return permissionReason;
+}
 
-      if (!canRedeemFlag) {
-        emitter.emit("redeem-failed-validation", reason!);
-        return;
-      }
-
-      // Check if user is whitelisted for instant redeem
-      const [isWhitelisted, delayEnabled] = await Promise.all([
-        isInstantRedeemWhitelisted(walletClient, {
-          account: walletClient.account!.address,
-          address: gatewayAddress,
-        }),
-        getWithdrawalDelayEnabled(walletClient, {
-          address: gatewayAddress,
-        }),
-      ]);
-
-      // Approval is needed when the user is whitelisted (instant redeem burns pegged tokens)
-      // or when delay is disabled (redeem completes immediately)
-      if (isWhitelisted || !delayEnabled) {
-        // Get the pegged token address
-        const peggedTokenAddress = await getPeggedToken(walletClient, {
-          address: gatewayAddress,
-        });
-
-        // Check current allowance for pegged token
-        const currentAllowance = await allowance(walletClient, {
-          address: peggedTokenAddress,
-          owner: walletClient.account!.address,
-          spender: gatewayAddress,
-        });
-
-        // If allowance is insufficient, approve first
-        if (currentAllowance < peggedTokenIn) {
-          emitter.emit("pre-approve");
-
-          const approvalHash = await approve(walletClient, {
-            address: peggedTokenAddress,
-            amount: resolvedApproveAmount,
-            spender: gatewayAddress,
-          }).catch(function (error: Error) {
-            emitter.emit("user-signing-approval-error", error);
-          });
-
-          if (!approvalHash) {
-            return;
-          }
-
-          emitter.emit("user-signed-approval", approvalHash);
-
-          const approvalReceipt = await waitForTransactionReceipt(
-            walletClient,
-            {
-              hash: approvalHash,
-            },
-          ).catch(function (error: Error) {
-            emitter.emit("redeem-failed", error);
-          });
-
-          if (!approvalReceipt) {
-            return;
-          }
-
-          if (approvalReceipt.status === "reverted") {
-            emitter.emit("approve-transaction-reverted", approvalReceipt);
-            return;
-          }
-
-          emitter.emit("approve-transaction-succeeded", approvalReceipt);
-        }
-      }
-
-      emitter.emit("pre-redeem");
-
-      const redeemHash = await writeContract(walletClient, {
-        abi: gatewayAbi,
-        account: walletClient.account!,
-        address: gatewayAddress,
-        args: [tokenOut, peggedTokenIn, minAmountOut, receiver],
-        chain: walletClient.chain,
-        functionName: "redeem",
-      }).catch(function (error: Error) {
-        emitter.emit("user-signing-redeem-error", error);
-      });
-
-      if (!redeemHash) {
-        return;
-      }
-
-      emitter.emit("user-signed-redeem", redeemHash);
-
-      const redeemReceipt = await waitForTransactionReceipt(walletClient, {
-        hash: redeemHash,
-      }).catch(function (error: Error) {
-        emitter.emit("redeem-failed", error);
-      });
-
-      if (!redeemReceipt) {
-        return;
-      }
-
-      const redeemEventMap: Record<
-        TransactionReceipt["status"],
-        keyof RedeemEvents
-      > = {
-        reverted: "redeem-transaction-reverted",
-        success: "redeem-transaction-succeeded",
-      };
-
-      emitter.emit(redeemEventMap[redeemReceipt.status], redeemReceipt);
-    } catch (error) {
-      emitter.emit("unexpected-error", error as Error);
-    } finally {
-      emitter.emit("redeem-settled");
-    }
-  };
-
-export const redeem = (...args: Parameters<typeof runRedeem>) =>
-  toPromiseEvent<RedeemEvents>(runRedeem(...args));
+export async function redeem(client: Client, params: RedeemParams) {
+  if (!client.account) {
+    throw new Error("Client must have an account");
+  }
+  if (!client.chain) {
+    throw new Error("Chain is not defined on wallet client");
+  }
+  const reason = validateRedeem(params);
+  if (reason) {
+    throw new Error(reason);
+  }
+  const { address, minAmountOut, peggedTokenIn, receiver, tokenOut } = params;
+  return writeContract(client, {
+    abi: gatewayAbi,
+    account: client.account,
+    address,
+    args: [tokenOut, peggedTokenIn, minAmountOut, receiver],
+    chain: client.chain,
+    functionName: "redeem",
+  });
+}
 
 export const encodeRedeem = ({
   minAmountOut,
   peggedTokenIn,
   receiver,
   tokenOut,
-}: {
-  minAmountOut: bigint;
-  peggedTokenIn: bigint;
-  receiver: Address;
-  tokenOut: Address;
-}) =>
+}: Omit<RedeemParams, "address">) =>
   encodeFunctionData({
     abi: gatewayAbi,
     args: [tokenOut, peggedTokenIn, minAmountOut, receiver],

@@ -20,7 +20,7 @@ export type Request = {
   status: RequestStatus;
 };
 
-export const getRequest = async function (
+export async function getRequest(
   client: Client,
   {
     address = hemiEarnRouterAddress,
@@ -53,4 +53,4 @@ export const getRequest = async function (
     kind: result.kind as RequestKind,
     status: result.status as RequestStatus,
   };
-};
+}

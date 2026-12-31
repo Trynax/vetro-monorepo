@@ -64,3 +64,90 @@ type TvlTokenHistory @entity(immutable: true) {
   unitPrice: BigInt
   withdrawable: BigInt!
 }
+
+type GatewayState @entity(immutable: false) {
+  id: Bytes! # gateway address
+  peggedToken: Bytes!
+  peggedTokenDecimals: Int!
+  startedAt: BigInt! # block timestamp of the gateway start block
+  treasury: Bytes
+}
+
+type GatewayTokenFee @entity(immutable: false) {
+  id: ID! # gateway-token
+  mintFeeBps: BigInt!
+  redeemFeeBps: BigInt!
+}
+
+type WhitelistedTokenState @entity(immutable: false) {
+  id: ID! # gateway-token
+  decimals: Int!
+}
+
+type Vault @entity(immutable: true) {
+  id: Bytes! # vault address
+  assetDecimals: Int!
+  gateway: Bytes!
+  token: Bytes!
+}
+
+# Amounts are in the pegged token's decimals. strategyProfit includes performanceFees.
+type RevenueWeek @entity(immutable: false) {
+  id: ID! # gateway-weekStart
+  gateway: Bytes!
+  mintFees: BigInt!
+  performanceFees: BigInt!
+  redeemFees: BigInt!
+  strategyLosses: BigInt!
+  strategyProfit: BigInt!
+  weekStart: BigInt! # Monday 00:00:00 UTC
+}
+
+type RevenueTotal @entity(immutable: false) {
+  id: Bytes! # gateway address
+  mintFees: BigInt!
+  performanceFees: BigInt!
+  redeemFees: BigInt!
+  strategyLosses: BigInt!
+  strategyProfit: BigInt!
+}
+
+type StrategyRevenue @entity(immutable: false) {
+  id: ID! # vault-strategy
+  gateway: Bytes!
+  grossLoss: BigInt! # vault asset decimals, for reconciliation with the chain logs
+  grossProfit: BigInt! # vault asset decimals, for reconciliation with the chain logs
+  performanceFees: BigInt!
+  strategy: Bytes!
+  strategyLosses: BigInt!
+  strategyProfit: BigInt!
+  vault: Bytes!
+}
+
+enum RevenueEventKind {
+  EARNING
+  LOSS
+  MINT_FEE
+  REDEEM_FEE
+}
+
+type RevenueEvent @entity(immutable: true) {
+  id: ID! # txHash-logIndex
+  amount: BigInt! # Pegged token decimals. The loss for LOSS, the revenue for the other kinds.
+  blockNumber: BigInt!
+  gateway: Bytes!
+  kind: RevenueEventKind!
+  logIndex: BigInt!
+  performanceFee: BigInt # Pegged token decimals. EARNING only.
+  strategy: Bytes
+  timestamp: BigInt!
+  token: Bytes!
+  treasuryShares: BigInt # EARNING and LOSS: vault.balanceOf(treasury)
+  vault: Bytes
+  vaultTotalSupply: BigInt # EARNING and LOSS
+}
+
+type Treasury @entity(immutable: true) {
+  id: Bytes! # treasury address
+  gateway: Bytes!
+}

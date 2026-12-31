@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE } from "@vetro-protocol/core";
 import {
   encodeRedeem,
   getMaxWithdraw,
@@ -14,7 +15,11 @@ import {
 } from "../../../lib/args.ts";
 import { type GlobalOptions, createVetroClient } from "../../../lib/client.ts";
 import { printTransactionRequest } from "../../../lib/output.ts";
-import { DEFAULT_SLIPPAGE, applySlippage } from "../../../lib/slippage.ts";
+import { applySlippage } from "../../../lib/slippage.ts";
+import {
+  minOutOption,
+  skipStateChecksOption,
+} from "../../../lib/stateChecks.ts";
 import { readGatewayTokenConfig } from "../../../lib/tokenConfig.ts";
 import {
   getGatewayPeggedToken,
@@ -43,14 +48,18 @@ export function register(swap: Command) {
     )
     .option(
       "--slippage <percent>",
-      "Slippage tolerance as a percent with at most one decimal, e.g. 0.5; defaults to 0, which requires the full previewed amount",
+      "Slippage tolerance as a percent with at most one decimal, e.g. 0.5",
       parseSlippage,
       DEFAULT_SLIPPAGE,
     )
+    .addOption(minOutOption("whitelisted token"))
+    .addOption(skipStateChecksOption())
     .action(async function (
       options: {
         amount: string;
+        minOut?: string;
         receiver: Address;
+        skipStateChecks?: true;
         slippage: number;
         to: string;
       },
@@ -73,25 +82,44 @@ export function register(swap: Command) {
         decimals: peggedToken.decimals,
         token: peggedToken.symbol,
       });
+      const minOut =
+        options.minOut === undefined
+          ? undefined
+          : parseTokenAmount({
+              amount: options.minOut,
+              decimals: tokenOut.decimals,
+              token: options.to,
+            });
 
-      const [amountOut, maxWithdraw, { withdrawActive }] = await Promise.all([
-        previewRedeem(client, {
-          address: tokenOut.gatewayAddress,
-          peggedTokenIn,
-          tokenOut: tokenOut.address,
-        }),
-        getMaxWithdraw(client, {
-          address: tokenOut.gatewayAddress,
-          tokenOut: tokenOut.address,
-        }),
-        readGatewayTokenConfig({
-          client,
-          gatewayAddress: tokenOut.gatewayAddress,
-          token: tokenOut.address,
-        }),
+      async function readState() {
+        const [maxWithdraw, { withdrawActive }] = await Promise.all([
+          getMaxWithdraw(client, {
+            address: tokenOut.gatewayAddress,
+            tokenOut: tokenOut.address,
+          }),
+          readGatewayTokenConfig({
+            client,
+            gatewayAddress: tokenOut.gatewayAddress,
+            token: tokenOut.address,
+          }),
+        ]);
+        return { maxWithdraw, withdrawActive };
+      }
+
+      const [amountOut, state] = await Promise.all([
+        minOut !== undefined && options.skipStateChecks
+          ? minOut
+          : previewRedeem(client, {
+              address: tokenOut.gatewayAddress,
+              peggedTokenIn,
+              tokenOut: tokenOut.address,
+            }),
+        options.skipStateChecks ? undefined : readState(),
       ]);
+      const format = (value: bigint) =>
+        `${formatUnits(value, tokenOut.decimals)} ${options.to}`;
 
-      if (!withdrawActive) {
+      if (state && !state.withdrawActive) {
         throw new Error(`Redeeming into "${options.to}" is paused`);
       }
 
@@ -101,18 +129,24 @@ export function register(swap: Command) {
         );
       }
 
-      if (amountOut > maxWithdraw) {
-        const format = (value: bigint) =>
-          `${formatUnits(value, tokenOut.decimals)} ${options.to}`;
+      if (state && amountOut > state.maxWithdraw) {
         throw new Error(
-          `Amount exceeds the treasury reserves: it would pay out ${format(amountOut)}, above the ${format(maxWithdraw)} the treasury holds`,
+          `Amount exceeds the treasury reserves: it would pay out ${format(amountOut)}, above the ${format(state.maxWithdraw)} the treasury holds`,
         );
       }
 
-      const minAmountOut = applySlippage({
-        preview: amountOut,
-        slippage: options.slippage,
-      });
+      if (minOut !== undefined && amountOut < minOut) {
+        throw new Error(
+          `Amount pays out ${format(amountOut)}, below the --min-out of ${format(minOut)}`,
+        );
+      }
+
+      const minAmountOut =
+        minOut ??
+        applySlippage({
+          preview: amountOut,
+          slippage: options.slippage,
+        });
 
       printTransactionRequest({
         chainId,

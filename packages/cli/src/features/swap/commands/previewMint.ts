@@ -40,6 +40,11 @@ export function register(swap: Command) {
         amountIn,
         tokenIn: tokenIn.address,
       });
+      if (peggedTokenOut === 0n) {
+        throw new Error(
+          `Amount is too small to mint from "${options.from}": it mints 0`,
+        );
+      }
       printResult(peggedTokenOut);
     });
 }

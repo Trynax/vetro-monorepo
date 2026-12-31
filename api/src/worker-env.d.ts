@@ -3,7 +3,6 @@
 // update this interface to match.
 interface Env {
   CACHE_KV: KVNamespace;
-  CF_VERSION_METADATA?: WorkerVersionMetadata;
   CONTACT_FORM_RECIPIENT?: string;
   CONTACT_FORM_SENDER?: string;
   CUSTOM_RPC_URL_HEMI?: string;

@@ -1,172 +1,89 @@
 import { isAddressValid } from "@vetro-protocol/core";
-import { EventEmitter } from "events";
-import { toPromiseEvent } from "to-promise-event";
 import {
   type Address,
-  type TransactionReceipt,
-  type WalletClient,
+  type Client,
   encodeFunctionData,
   isAddress,
   isAddressEqual,
   zeroAddress,
 } from "viem";
-import { waitForTransactionReceipt, writeContract } from "viem/actions";
+import { writeContract } from "viem/actions";
 
 import { stakingVaultAbi } from "../../abi/stakingVaultAbi.ts";
-import type { RequestWithdrawEvents } from "../../types.ts";
+import { getCooldownEnabled } from "../public/getCooldownEnabled.ts";
 
 export type RequestWithdrawParams = {
+  address: Address;
   assets: bigint;
   owner: Address;
-  vaultAddress: Address;
 };
 
-const canRequestWithdraw = function ({
+export function validateRequestWithdraw({
+  address,
   assets,
-  client,
   owner,
-  vaultAddress,
-}: {
-  assets: bigint;
-  client: WalletClient;
-  owner: Address;
-  vaultAddress: Address;
-}): {
-  canRequestWithdraw: boolean;
-  reason?: string;
-} {
-  if (!client) {
-    return {
-      canRequestWithdraw: false,
-      reason: "Client is not defined",
-    };
+}: RequestWithdrawParams) {
+  if (!isAddressValid(address)) {
+    return "Invalid StakingVault address";
   }
-  if (!client.chain) {
-    return {
-      canRequestWithdraw: false,
-      reason: "Chain is not defined on wallet client",
-    };
-  }
-  if (!client.account) {
-    return {
-      canRequestWithdraw: false,
-      reason: "Client must have an account",
-    };
-  }
-  if (!isAddressValid(vaultAddress)) {
-    return {
-      canRequestWithdraw: false,
-      reason: "Invalid StakingVault address",
-    };
-  }
-
   if (!owner || !isAddress(owner)) {
-    return {
-      canRequestWithdraw: false,
-      reason: "Invalid owner address",
-    };
+    return "Invalid owner address";
   }
   if (isAddressEqual(owner, zeroAddress)) {
-    return {
-      canRequestWithdraw: false,
-      reason: "Owner address cannot be zero address",
-    };
+    return "Owner address cannot be zero address";
   }
-
   if (typeof assets !== "bigint") {
-    return {
-      canRequestWithdraw: false,
-      reason: "Assets must be a bigint",
-    };
+    return "Assets must be a bigint";
   }
   if (assets <= 0n) {
-    return {
-      canRequestWithdraw: false,
-      reason: "Assets must be greater than 0",
-    };
+    return "Assets must be greater than 0";
   }
+  return undefined;
+}
 
-  return { canRequestWithdraw: true };
-};
+export async function checkRequestWithdraw(
+  client: Client,
+  params: RequestWithdrawParams,
+) {
+  const reason = validateRequestWithdraw(params);
+  if (reason) {
+    return reason;
+  }
+  const cooldownEnabled = await getCooldownEnabled(client, {
+    address: params.address,
+  });
+  return cooldownEnabled ? undefined : "Cooldown is not enabled";
+}
 
-const runRequestWithdraw = (
-  walletClient: WalletClient,
-  { assets, owner, vaultAddress }: RequestWithdrawParams,
-) =>
-  async function (emitter: EventEmitter<RequestWithdrawEvents>) {
-    try {
-      const { canRequestWithdraw: canRequestWithdrawFlag, reason } =
-        canRequestWithdraw({
-          assets,
-          client: walletClient,
-          owner,
-          vaultAddress,
-        });
-
-      if (!canRequestWithdrawFlag) {
-        emitter.emit("request-withdraw-failed-validation", reason!);
-        return;
-      }
-
-      emitter.emit("pre-request-withdraw");
-
-      const requestWithdrawHash = await writeContract(walletClient, {
-        abi: stakingVaultAbi,
-        account: walletClient.account!,
-        address: vaultAddress,
-        args: [assets, owner],
-        chain: walletClient.chain,
-        functionName: "requestWithdraw",
-      }).catch(function (error: Error) {
-        emitter.emit("user-signing-request-withdraw-error", error);
-      });
-
-      if (!requestWithdrawHash) {
-        return;
-      }
-
-      emitter.emit("user-signed-request-withdraw", requestWithdrawHash);
-
-      const requestWithdrawReceipt = await waitForTransactionReceipt(
-        walletClient,
-        {
-          hash: requestWithdrawHash,
-        },
-      ).catch(function (error: Error) {
-        emitter.emit("request-withdraw-failed", error);
-      });
-
-      if (!requestWithdrawReceipt) {
-        return;
-      }
-
-      const requestWithdrawEventMap: Record<
-        TransactionReceipt["status"],
-        keyof RequestWithdrawEvents
-      > = {
-        reverted: "request-withdraw-transaction-reverted",
-        success: "request-withdraw-transaction-succeeded",
-      };
-
-      emitter.emit(
-        requestWithdrawEventMap[requestWithdrawReceipt.status],
-        requestWithdrawReceipt,
-      );
-    } catch (error) {
-      emitter.emit("unexpected-error", error as Error);
-    } finally {
-      emitter.emit("request-withdraw-settled");
-    }
-  };
-
-export const requestWithdraw = (
-  ...args: Parameters<typeof runRequestWithdraw>
-) => toPromiseEvent<RequestWithdrawEvents>(runRequestWithdraw(...args));
+export async function requestWithdraw(
+  client: Client,
+  params: RequestWithdrawParams,
+) {
+  if (!client.account) {
+    throw new Error("Client must have an account");
+  }
+  if (!client.chain) {
+    throw new Error("Chain is not defined on wallet client");
+  }
+  const reason = validateRequestWithdraw(params);
+  if (reason) {
+    throw new Error(reason);
+  }
+  const { address, assets, owner } = params;
+  return writeContract(client, {
+    abi: stakingVaultAbi,
+    account: client.account,
+    address,
+    args: [assets, owner],
+    chain: client.chain,
+    functionName: "requestWithdraw",
+  });
+}
 
 export const encodeRequestWithdraw = ({
   assets,
   owner,
-}: Omit<RequestWithdrawParams, "vaultAddress">) =>
+}: Omit<RequestWithdrawParams, "address">) =>
   encodeFunctionData({
     abi: stakingVaultAbi,
     args: [assets, owner],

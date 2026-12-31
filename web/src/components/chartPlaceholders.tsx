@@ -2,7 +2,8 @@ import { Button } from "components/base/button";
 import { RefreshIcon } from "components/icons/refreshIcon";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { type ChartPeriod, getPlaceholderXTicks } from "utils/chartPeriods";
+import Skeleton from "react-loading-skeleton";
+import { type AnyChartPeriod, getPlaceholderXTicks } from "utils/chartPeriods";
 import {
   chartHeight,
   chartPadding,
@@ -26,7 +27,7 @@ function EmptyChart({
   yTickValues,
 }: ChartAxisProps & {
   chartWidth: number;
-  period: ChartPeriod;
+  period: AnyChartPeriod;
 }) {
   const { i18n } = useTranslation();
 
@@ -53,6 +54,18 @@ function EmptyChart({
   );
 }
 
+const loadingBarHeights = [46, 62, 54, 70, 58, 74, 64, 80, 68, 86, 76, 92];
+
+export const BarChartSkeleton = () => (
+  <div className="flex h-full items-end gap-[2%]">
+    {loadingBarHeights.map((height) => (
+      <div className="flex-1" key={height} style={{ height: `${height}%` }}>
+        <Skeleton height="100%" />
+      </div>
+    ))}
+  </div>
+);
+
 export function ChartPlaceholder({
   chartWidth,
   isError,
@@ -66,7 +79,7 @@ export function ChartPlaceholder({
   chartWidth: number;
   isError: boolean;
   onReload: () => void;
-  period: ChartPeriod;
+  period: AnyChartPeriod;
   skeleton: ReactNode;
 }) {
   const { t } = useTranslation();

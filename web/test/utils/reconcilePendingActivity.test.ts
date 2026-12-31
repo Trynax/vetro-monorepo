@@ -29,16 +29,22 @@ const createActivity = (overrides: Partial<Activity> = {}): Activity => ({
 });
 
 describe("getPendingActivitiesToReconcile", function () {
-  it("includes pending non-bridge activities", function () {
+  it("includes pending activities, and skips a bridge with no chain id", function () {
     const activity = createActivity();
     const completedActivity = createActivity({ status: "completed" });
-    const bridgeActivity = createActivity({ page: "bridge" });
+    const bridgeActivity = createActivity({ chainId: 43111, page: "bridge" });
+    const oldBridgeActivity = createActivity({ page: "bridge" });
 
     expect(
       getPendingActivitiesToReconcile({
-        activities: [activity, completedActivity, bridgeActivity],
+        activities: [
+          activity,
+          completedActivity,
+          bridgeActivity,
+          oldBridgeActivity,
+        ],
       }),
-    ).toEqual([activity]);
+    ).toEqual([activity, bridgeActivity]);
   });
 });
 
@@ -89,13 +95,6 @@ describe("getPendingActivityStatus", function () {
     await expect(getPendingActivityStatus(createActivity())).rejects.toThrow(
       "RPC unavailable",
     );
-  });
-
-  it("does not reconcile bridge activities", async function () {
-    await expect(
-      getPendingActivityStatus(createActivity({ page: "bridge" })),
-    ).resolves.toBeUndefined();
-    expect(getTransactionReceipt).not.toHaveBeenCalled();
   });
 
   it("does not reconcile activities that are no longer pending", async function () {

@@ -1,346 +1,219 @@
 import {
   type Address,
-  type TransactionReceipt,
-  type WalletClient,
+  type Block,
+  type Client,
+  decodeFunctionData,
   zeroAddress,
-  zeroHash,
 } from "viem";
-import { waitForTransactionReceipt, writeContract } from "viem/actions";
+import { getBlock, writeContract } from "viem/actions";
 import { sepolia } from "viem/chains";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { claimWithdrawBatch } from "../../src/actions/wallet/claimWithdrawBatch.ts";
-import { stakingVaultAddresses } from "../../src/stakingVaultAddresses.ts";
+import { stakingVaultAbi } from "../../src/abi/stakingVaultAbi.ts";
+import { getRequestDetails } from "../../src/actions/public/getRequestDetails.ts";
+import {
+  checkClaimWithdrawBatch,
+  claimWithdrawBatch,
+  encodeClaimWithdrawBatch,
+  validateClaimWithdrawBatch,
+} from "../../src/actions/wallet/claimWithdrawBatch.ts";
 
+vi.mock("../../src/actions/public/getRequestDetails.ts", () => ({
+  getRequestDetails: vi.fn(),
+}));
 vi.mock("viem/actions", () => ({
-  waitForTransactionReceipt: vi.fn(),
+  getBlock: vi.fn(),
   writeContract: vi.fn(),
 }));
 
-const mockWalletClient = {
-  account: {
-    address: "0x1111111111111111111111111111111111111111" as Address,
-  },
-  chain: sepolia,
-} as unknown as WalletClient;
-
-const validParameters = {
-  receiver: "0x2222222222222222222222222222222222222222" as Address,
-  requestIds: [BigInt(1), BigInt(2), BigInt(3)],
-  vaultAddress: stakingVaultAddresses[0],
+const account = {
+  address: "0x1111111111111111111111111111111111111111" as Address,
+  type: "json-rpc" as const,
 };
 
-describe("claimWithdrawBatch", function () {
-  it("should emit 'claim-withdraw-batch-failed-validation' if client is not defined", async function () {
-    const { emitter, promise } = claimWithdrawBatch(
-      // @ts-expect-error - Testing invalid input
-      undefined,
-      validParameters,
-    );
+const client = { account, chain: sepolia } as unknown as Client;
 
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
+const params = {
+  address: "0x3333333333333333333333333333333333333333" as Address,
+  receiver: "0x2222222222222222222222222222222222222222" as Address,
+  requestIds: [7n, 9n],
+};
 
-    emitter.on("claim-withdraw-batch-failed-validation", onFailedValidation);
-    emitter.on("claim-withdraw-batch-settled", onSettled);
+const checkParams = { ...params, account: account.address };
 
-    await promise;
+const hash = `0x${"ab".repeat(32)}` as const;
 
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Client is not defined",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
+const claimable = { assets: 1000n, claimableAt: 1000n, owner: account.address };
+
+const mockReads = function (
+  requests: { assets: bigint; claimableAt: bigint; owner: Address }[],
+  timestamp = 1000n,
+) {
+  requests.forEach(function (request) {
+    vi.mocked(getRequestDetails).mockResolvedValueOnce(request);
+  });
+  vi.mocked(getBlock).mockResolvedValue({ timestamp } as Block);
+};
+
+describe("validateClaimWithdrawBatch", function () {
+  it("returns undefined for valid params", function () {
+    expect(validateClaimWithdrawBatch(params)).toBeUndefined();
   });
 
-  it("should emit 'claim-withdraw-batch-failed-validation' if client.account is not defined", async function () {
-    const clientWithoutAccount = {
-      chain: sepolia,
-    } as unknown as WalletClient;
-
-    const { emitter, promise } = claimWithdrawBatch(
-      clientWithoutAccount,
-      validParameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("claim-withdraw-batch-failed-validation", onFailedValidation);
-    emitter.on("claim-withdraw-batch-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Client must have an account",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'claim-withdraw-batch-failed-validation' when client chain is not defined", async function () {
-    const clientWithoutChain = {
-      account: mockWalletClient.account,
-    } as WalletClient;
-
-    const { emitter, promise } = claimWithdrawBatch(
-      clientWithoutChain,
-      validParameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("claim-withdraw-batch-failed-validation", onFailedValidation);
-    emitter.on("claim-withdraw-batch-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Chain is not defined on wallet client",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'claim-withdraw-batch-failed-validation' if vault address is invalid", async function () {
-    const parameters = {
-      ...validParameters,
-      vaultAddress: zeroAddress,
-    };
-
-    const { emitter, promise } = claimWithdrawBatch(
-      mockWalletClient,
-      parameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("claim-withdraw-batch-failed-validation", onFailedValidation);
-    emitter.on("claim-withdraw-batch-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Invalid StakingVault address",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'claim-withdraw-batch-failed-validation' if receiver address is not valid", async function () {
-    const parameters = {
-      ...validParameters,
-      receiver: "invalid_receiver",
-    };
-
-    const { emitter, promise } = claimWithdrawBatch(
-      mockWalletClient,
-      // @ts-expect-error - Testing invalid input
-      parameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("claim-withdraw-batch-failed-validation", onFailedValidation);
-    emitter.on("claim-withdraw-batch-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Invalid receiver address",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'claim-withdraw-batch-failed-validation' if receiver address is zero address", async function () {
-    const parameters = {
-      ...validParameters,
-      receiver: zeroAddress,
-    };
-
-    const { emitter, promise } = claimWithdrawBatch(
-      mockWalletClient,
-      parameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("claim-withdraw-batch-failed-validation", onFailedValidation);
-    emitter.on("claim-withdraw-batch-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Receiver address cannot be zero address",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'claim-withdraw-batch-failed-validation' if requestIds is not an array", async function () {
-    const parameters = { ...validParameters, requestIds: BigInt(1) };
-
-    const { emitter, promise } = claimWithdrawBatch(
-      mockWalletClient,
-      // @ts-expect-error - Testing invalid input
-      parameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("claim-withdraw-batch-failed-validation", onFailedValidation);
-    emitter.on("claim-withdraw-batch-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Request IDs must be an array",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'claim-withdraw-batch-failed-validation' if requestIds is empty", async function () {
-    const parameters = { ...validParameters, requestIds: [] };
-
-    const { emitter, promise } = claimWithdrawBatch(
-      mockWalletClient,
-      parameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("claim-withdraw-batch-failed-validation", onFailedValidation);
-    emitter.on("claim-withdraw-batch-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Request IDs array cannot be empty",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'claim-withdraw-batch-failed-validation' if requestIds contains non-bigint", async function () {
-    const parameters = {
-      ...validParameters,
-      requestIds: [BigInt(1), 2, BigInt(3)],
-    };
-
-    const { emitter, promise } = claimWithdrawBatch(
-      mockWalletClient,
-      // @ts-expect-error - Testing invalid input
-      parameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("claim-withdraw-batch-failed-validation", onFailedValidation);
-    emitter.on("claim-withdraw-batch-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
+  it.each([
+    [{ address: "0xinvalid" as Address }, "Invalid StakingVault address"],
+    [{ address: zeroAddress }, "Invalid StakingVault address"],
+    [{ receiver: "0xinvalid" as Address }, "Invalid receiver address"],
+    [{ receiver: zeroAddress }, "Receiver address cannot be zero address"],
+    [{ requestIds: 7n as unknown as bigint[] }, "Request IDs must be an array"],
+    [{ requestIds: [] }, "Request IDs array cannot be empty"],
+    [
+      { requestIds: [7n, 9 as unknown as bigint] },
       "All request IDs must be bigints",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
+    ],
+  ])("returns the reason for %o", function (change, reason) {
+    expect(validateClaimWithdrawBatch({ ...params, ...change })).toBe(reason);
+  });
+});
+
+describe("checkClaimWithdrawBatch", function () {
+  beforeEach(function () {
+    vi.useFakeTimers({ now: 0 });
   });
 
-  it("should emit success events when claim withdraw batch succeeds", async function () {
-    const receipt = {
-      status: "success",
-    } as TransactionReceipt;
-
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue(receipt);
-
-    const { emitter, promise } = claimWithdrawBatch(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onPreClaimWithdrawBatch = vi.fn();
-    const onUserSignedClaimWithdrawBatch = vi.fn();
-    const onTransactionSucceeded = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("pre-claim-withdraw-batch", onPreClaimWithdrawBatch);
-    emitter.on(
-      "user-signed-claim-withdraw-batch",
-      onUserSignedClaimWithdrawBatch,
-    );
-    emitter.on(
-      "claim-withdraw-batch-transaction-succeeded",
-      onTransactionSucceeded,
-    );
-    emitter.on("claim-withdraw-batch-settled", onSettled);
-
-    await promise;
-
-    expect(onPreClaimWithdrawBatch).toHaveBeenCalledOnce();
-    expect(onUserSignedClaimWithdrawBatch).toHaveBeenCalledExactlyOnceWith(
-      zeroHash,
-    );
-    expect(onTransactionSucceeded).toHaveBeenCalledExactlyOnceWith(receipt);
-    expect(writeContract).toHaveBeenCalledOnce();
-    expect(onSettled).toHaveBeenCalledOnce();
+  afterEach(function () {
+    vi.useRealTimers();
   });
 
-  it("should emit 'user-signing-claim-withdraw-batch-error' when signing fails", async function () {
-    vi.mocked(writeContract).mockRejectedValue(new Error("Signing error"));
-
-    const { emitter, promise } = claimWithdrawBatch(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onPreClaimWithdrawBatch = vi.fn();
-    const onSigningError = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("pre-claim-withdraw-batch", onPreClaimWithdrawBatch);
-    emitter.on("user-signing-claim-withdraw-batch-error", onSigningError);
-    emitter.on("claim-withdraw-batch-settled", onSettled);
-
-    await promise;
-
-    expect(onPreClaimWithdrawBatch).toHaveBeenCalledOnce();
-    expect(onSigningError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
-    expect(onSettled).toHaveBeenCalledOnce();
+  it("returns the validation reason and reads nothing", async function () {
+    await expect(
+      checkClaimWithdrawBatch(client, { ...checkParams, requestIds: [] }),
+    ).resolves.toBe("Request IDs array cannot be empty");
+    expect(getRequestDetails).not.toHaveBeenCalled();
+    expect(getBlock).not.toHaveBeenCalled();
   });
 
-  it("should emit 'claim-withdraw-batch-transaction-reverted' when transaction reverts", async function () {
-    const receipt = {
-      status: "reverted",
-    } as TransactionReceipt;
+  it("reads each withdraw request and the latest block one time", async function () {
+    mockReads([claimable, claimable]);
 
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue(receipt);
+    await expect(
+      checkClaimWithdrawBatch(client, checkParams),
+    ).resolves.toBeUndefined();
 
-    const { emitter, promise } = claimWithdrawBatch(
-      mockWalletClient,
-      validParameters,
+    expect(getRequestDetails).toHaveBeenCalledTimes(2);
+    expect(getRequestDetails).toHaveBeenNthCalledWith(1, client, {
+      address: params.address,
+      requestId: 7n,
+    });
+    expect(getRequestDetails).toHaveBeenNthCalledWith(2, client, {
+      address: params.address,
+      requestId: 9n,
+    });
+    expect(getBlock).toHaveBeenCalledExactlyOnceWith(client);
+  });
+
+  it("returns the reason when a request does not exist", async function () {
+    mockReads([claimable, { assets: 0n, claimableAt: 0n, owner: zeroAddress }]);
+
+    await expect(checkClaimWithdrawBatch(client, checkParams)).resolves.toBe(
+      "No open withdraw request",
     );
+  });
 
-    const onTransactionReverted = vi.fn();
-    const onTransactionSucceeded = vi.fn();
-    const onSettled = vi.fn();
+  it("returns the reason when the account is not the owner", async function () {
+    mockReads([
+      { ...claimable, owner: "0x4444444444444444444444444444444444444444" },
+      claimable,
+    ]);
 
-    emitter.on(
-      "claim-withdraw-batch-transaction-reverted",
-      onTransactionReverted,
+    await expect(checkClaimWithdrawBatch(client, checkParams)).resolves.toBe(
+      "Account is not the owner of the withdraw request",
     );
-    emitter.on(
-      "claim-withdraw-batch-transaction-succeeded",
-      onTransactionSucceeded,
+  });
+
+  it("returns the reason of the second request when the first is claimable", async function () {
+    mockReads([claimable, { ...claimable, claimableAt: 1001n }]);
+
+    await expect(checkClaimWithdrawBatch(client, checkParams)).resolves.toBe(
+      "Withdraw request is not claimable yet",
     );
-    emitter.on("claim-withdraw-batch-settled", onSettled);
+  });
 
-    await promise;
+  it("returns the reason of the first request when both requests fail", async function () {
+    mockReads([
+      { ...claimable, claimableAt: 1001n },
+      { ...claimable, owner: "0x4444444444444444444444444444444444444444" },
+    ]);
 
-    expect(onTransactionReverted).toHaveBeenCalledExactlyOnceWith(receipt);
-    expect(onTransactionSucceeded).not.toHaveBeenCalled();
-    expect(onSettled).toHaveBeenCalledOnce();
+    await expect(checkClaimWithdrawBatch(client, checkParams)).resolves.toBe(
+      "Withdraw request is not claimable yet",
+    );
+  });
+
+  it("returns undefined when the local clock reaches claimableAt before the latest block", async function () {
+    vi.setSystemTime(1001_000);
+    mockReads([claimable, { ...claimable, claimableAt: 1001n }]);
+
+    await expect(
+      checkClaimWithdrawBatch(client, checkParams),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe("claimWithdrawBatch", function () {
+  it("rejects when the client has no account", async function () {
+    await expect(
+      claimWithdrawBatch({ chain: sepolia } as unknown as Client, params),
+    ).rejects.toThrow("Client must have an account");
+    expect(writeContract).not.toHaveBeenCalled();
+  });
+
+  it("rejects when the client has no chain", async function () {
+    await expect(
+      claimWithdrawBatch({ account } as unknown as Client, params),
+    ).rejects.toThrow("Chain is not defined on wallet client");
+    expect(writeContract).not.toHaveBeenCalled();
+  });
+
+  it("rejects with the validation reason", async function () {
+    await expect(
+      claimWithdrawBatch(client, { ...params, requestIds: [] }),
+    ).rejects.toThrow("Request IDs array cannot be empty");
+    expect(writeContract).not.toHaveBeenCalled();
+  });
+
+  it("calls writeContract one time and returns the hash", async function () {
+    vi.mocked(writeContract).mockResolvedValue(hash);
+
+    await expect(claimWithdrawBatch(client, params)).resolves.toBe(hash);
+
+    expect(writeContract).toHaveBeenCalledExactlyOnceWith(client, {
+      abi: stakingVaultAbi,
+      account,
+      address: params.address,
+      args: [[7n, 9n], params.receiver],
+      chain: sepolia,
+      functionName: "claimWithdrawBatch",
+    });
+  });
+
+  it("rejects with the error of writeContract", async function () {
+    const error = new Error("execution reverted");
+    vi.mocked(writeContract).mockRejectedValue(error);
+
+    await expect(claimWithdrawBatch(client, params)).rejects.toBe(error);
+  });
+});
+
+describe("encodeClaimWithdrawBatch", function () {
+  it("encodes the claimWithdrawBatch call", function () {
+    const data = encodeClaimWithdrawBatch({
+      receiver: params.receiver,
+      requestIds: [7n, 9n],
+    });
+    expect(decodeFunctionData({ abi: stakingVaultAbi, data })).toEqual({
+      args: [[7n, 9n], params.receiver],
+      functionName: "claimWithdrawBatch",
+    });
   });
 });

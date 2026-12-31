@@ -1,290 +1,120 @@
 import { getTokenConfig } from "@vetro-protocol/treasury/actions";
-import { EventEmitter } from "events";
-import { toPromiseEvent } from "to-promise-event";
 import {
   type Address,
-  type TransactionReceipt,
-  type WalletClient,
+  type Client,
   encodeFunctionData,
   isAddress,
   isAddressEqual,
   zeroAddress,
 } from "viem";
-import { waitForTransactionReceipt, writeContract } from "viem/actions";
-import { allowance, approve } from "viem-erc20/actions";
+import { writeContract } from "viem/actions";
 
 import { gatewayAbi } from "../../abi/gatewayAbi.ts";
-import type { DepositEvents } from "../../types.ts";
+import { getMaxDeposit } from "../public/getMaxDeposit.ts";
+import { getMaxMint } from "../public/getMaxMint.ts";
 import { getTreasury } from "../public/getTreasury.ts";
+import { previewDeposit } from "../public/previewDeposit.ts";
 
 export type DepositParams = {
+  address: Address;
   amountIn: bigint;
-  approveAmount?: bigint;
-  gatewayAddress: Address;
   minPeggedTokenOut: bigint;
   receiver: Address;
   tokenIn: Address;
 };
 
-const canDeposit = function ({
+export function validateDeposit({
+  address,
   amountIn,
-  approveAmount,
-  client,
-  gatewayAddress,
   minPeggedTokenOut,
   receiver,
   tokenIn,
-}: {
-  amountIn: bigint;
-  approveAmount: bigint;
-  client: WalletClient;
-  gatewayAddress: Address;
-  minPeggedTokenOut: bigint;
-  receiver: Address;
-  tokenIn: Address;
-}): {
-  canDeposit: boolean;
-  reason?: string;
-} {
-  // Validate client
-  if (!client) {
-    return {
-      canDeposit: false,
-      reason: "Client is not defined",
-    };
+}: DepositParams) {
+  if (!address || !isAddress(address)) {
+    return "Invalid gateway address";
   }
-  if (!client.chain) {
-    return {
-      canDeposit: false,
-      reason: "Chain is not defined on wallet client",
-    };
+  if (isAddressEqual(address, zeroAddress)) {
+    return "Gateway address cannot be zero address";
   }
-  // Validate client has required properties
-  if (!client.account) {
-    return {
-      canDeposit: false,
-      reason: "Client must have an account",
-    };
-  }
-  // Validate gateway address
-  if (!gatewayAddress || !isAddress(gatewayAddress)) {
-    return {
-      canDeposit: false,
-      reason: "Invalid gateway address",
-    };
-  }
-  if (isAddressEqual(gatewayAddress, zeroAddress)) {
-    return {
-      canDeposit: false,
-      reason: "Gateway address cannot be zero address",
-    };
-  }
-  // Validate tokenIn address
   if (!tokenIn || !isAddress(tokenIn)) {
-    return {
-      canDeposit: false,
-      reason: "Invalid token address",
-    };
+    return "Invalid token address";
   }
   if (isAddressEqual(tokenIn, zeroAddress)) {
-    return {
-      canDeposit: false,
-      reason: "Token address cannot be zero address",
-    };
+    return "Token address cannot be zero address";
   }
-
-  // Validate receiver address
   if (!receiver || !isAddress(receiver)) {
-    return {
-      canDeposit: false,
-      reason: "Invalid receiver address",
-    };
+    return "Invalid receiver address";
   }
   if (isAddressEqual(receiver, zeroAddress)) {
-    return {
-      canDeposit: false,
-      reason: "Receiver address cannot be zero address",
-    };
+    return "Receiver address cannot be zero address";
   }
-
-  // Validate amountIn
   if (typeof amountIn !== "bigint") {
-    return {
-      canDeposit: false,
-      reason: "Amount must be a bigint",
-    };
+    return "Amount must be a bigint";
   }
   if (amountIn <= 0n) {
-    return {
-      canDeposit: false,
-      reason: "Amount must be greater than 0",
-    };
+    return "Amount must be greater than 0";
   }
-
-  // Validate minPeggedTokenOut
   if (typeof minPeggedTokenOut !== "bigint") {
-    return {
-      canDeposit: false,
-      reason: "Minimum output must be a bigint",
-    };
+    return "Minimum output must be a bigint";
   }
   if (minPeggedTokenOut < 0n) {
-    return {
-      canDeposit: false,
-      reason: "Minimum output cannot be negative",
-    };
+    return "Minimum output cannot be negative";
   }
+  return undefined;
+}
 
-  // Validate approveAmount
-  if (approveAmount < amountIn) {
-    return {
-      canDeposit: false,
-      reason: "Approve amount must be greater than or equal to amount",
-    };
+export async function checkDeposit(client: Client, params: DepositParams) {
+  const reason = validateDeposit(params);
+  if (reason) {
+    return reason;
   }
+  const { address, amountIn, tokenIn } = params;
+  const [{ depositActive }, maxDeposit, maxMint, peggedTokenOut] =
+    await Promise.all([
+      getTreasury(client, { address }).then((treasury) =>
+        getTokenConfig(client, { address: treasury, token: tokenIn }),
+      ),
+      getMaxDeposit(client, { address, tokenIn }),
+      getMaxMint(client, { address }),
+      previewDeposit(client, { address, amountIn, tokenIn }),
+    ]);
+  if (!depositActive) {
+    return "Deposits are not active for this token";
+  }
+  if (amountIn > maxDeposit) {
+    return "Amount exceeds the maximum deposit for this token";
+  }
+  return peggedTokenOut > maxMint ? "Mint limit exceeded" : undefined;
+}
 
-  return { canDeposit: true };
-};
-
-const runDeposit = (
-  walletClient: WalletClient,
-  {
-    amountIn,
-    approveAmount = amountIn,
-    gatewayAddress,
-    minPeggedTokenOut,
-    receiver,
-    tokenIn,
-  }: DepositParams,
-) =>
-  async function (emitter: EventEmitter<DepositEvents>) {
-    try {
-      const { canDeposit: canDepositFlag, reason } = canDeposit({
-        amountIn,
-        approveAmount,
-        client: walletClient,
-        gatewayAddress,
-        minPeggedTokenOut,
-        receiver,
-        tokenIn,
-      });
-
-      if (!canDepositFlag) {
-        emitter.emit("deposit-failed-validation", reason!);
-        return;
-      }
-
-      const [{ depositActive }, currentAllowance] = await Promise.all([
-        getTreasury(walletClient, { address: gatewayAddress }).then(
-          (treasury) =>
-            getTokenConfig(walletClient, { address: treasury, token: tokenIn }),
-        ),
-        allowance(walletClient, {
-          address: tokenIn,
-          // account is already validated
-          owner: walletClient.account!.address,
-          spender: gatewayAddress,
-        }),
-      ]);
-
-      if (!depositActive) {
-        emitter.emit(
-          "deposit-failed-validation",
-          "Deposits are not active for this token",
-        );
-        return;
-      }
-
-      // If allowance is insufficient, approve first
-      if (currentAllowance < amountIn) {
-        emitter.emit("pre-approve");
-
-        const approvalHash = await approve(walletClient, {
-          address: tokenIn,
-          amount: approveAmount,
-          spender: gatewayAddress,
-        }).catch(function (error: Error) {
-          emitter.emit("user-signing-approval-error", error);
-        });
-
-        if (!approvalHash) {
-          return;
-        }
-
-        emitter.emit("user-signed-approval", approvalHash);
-
-        const approvalReceipt = await waitForTransactionReceipt(walletClient, {
-          hash: approvalHash,
-        }).catch(function (error: Error) {
-          emitter.emit("deposit-failed", error);
-        });
-
-        if (!approvalReceipt) {
-          return;
-        }
-
-        if (approvalReceipt.status === "reverted") {
-          emitter.emit("approve-transaction-reverted", approvalReceipt);
-          return;
-        }
-
-        emitter.emit("approve-transaction-succeeded", approvalReceipt);
-      }
-
-      emitter.emit("pre-deposit");
-
-      const depositHash = await writeContract(walletClient, {
-        abi: gatewayAbi,
-        account: walletClient.account!,
-        address: gatewayAddress,
-        args: [tokenIn, amountIn, minPeggedTokenOut, receiver],
-        chain: walletClient.chain,
-        functionName: "deposit",
-      }).catch(function (error: Error) {
-        emitter.emit("user-signing-deposit-error", error);
-      });
-
-      if (!depositHash) {
-        return;
-      }
-
-      emitter.emit("user-signed-deposit", depositHash);
-
-      const depositReceipt = await waitForTransactionReceipt(walletClient, {
-        hash: depositHash,
-      }).catch(function (error: Error) {
-        emitter.emit("deposit-failed", error);
-      });
-
-      if (!depositReceipt) {
-        return;
-      }
-
-      const depositEventMap: Record<
-        TransactionReceipt["status"],
-        keyof DepositEvents
-      > = {
-        reverted: "deposit-transaction-reverted",
-        success: "deposit-transaction-succeeded",
-      };
-
-      emitter.emit(depositEventMap[depositReceipt.status], depositReceipt);
-    } catch (error) {
-      emitter.emit("unexpected-error", error as Error);
-    } finally {
-      emitter.emit("deposit-settled");
-    }
-  };
-
-export const deposit = (...args: Parameters<typeof runDeposit>) =>
-  toPromiseEvent<DepositEvents>(runDeposit(...args));
+export async function deposit(client: Client, params: DepositParams) {
+  if (!client.account) {
+    throw new Error("Client must have an account");
+  }
+  if (!client.chain) {
+    throw new Error("Chain is not defined on wallet client");
+  }
+  const reason = validateDeposit(params);
+  if (reason) {
+    throw new Error(reason);
+  }
+  const { address, amountIn, minPeggedTokenOut, receiver, tokenIn } = params;
+  return writeContract(client, {
+    abi: gatewayAbi,
+    account: client.account,
+    address,
+    args: [tokenIn, amountIn, minPeggedTokenOut, receiver],
+    chain: client.chain,
+    functionName: "deposit",
+  });
+}
 
 export const encodeDeposit = ({
   amountIn,
   minPeggedTokenOut,
   receiver,
   tokenIn,
-}: Omit<DepositParams, "gatewayAddress">) =>
+}: Omit<DepositParams, "address">) =>
   encodeFunctionData({
     abi: gatewayAbi,
     args: [tokenIn, amountIn, minPeggedTokenOut, receiver],

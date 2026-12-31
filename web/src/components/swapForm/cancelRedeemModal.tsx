@@ -1,76 +1,104 @@
 import { Button } from "components/base/button";
 import { Modal } from "components/base/modal";
+import { useFlowNotices } from "components/flows/useFlowNotices";
 import { GeoRestrictedButton } from "components/geoRestrictedButton";
 import { RequireWalletConnected } from "components/requireWalletConnected";
-import { useActivityTracking } from "hooks/useActivityTracking";
-import { useCancelRedeemRequest } from "hooks/useCancelRedeemRequest";
-import { useState } from "react";
+import { useEthereumClient } from "hooks/useEthereumClient";
+import { useEthereumWalletClient } from "hooks/useEthereumWalletClient";
+import { useFlowCommand } from "hooks/useFlowCommand";
+import { useStartFlow } from "hooks/useStartFlow";
+import type { TFunction } from "i18next";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { useFlowSnapshot } from "stores/flowStore";
 import type { TokenWithGateway } from "types";
 import { formatUnits } from "viem";
 
+const getCancelLabel = function ({
+  isCancelling,
+  isPaused,
+  t,
+}: {
+  isCancelling: boolean;
+  isPaused: boolean;
+  t: TFunction;
+}) {
+  if (isCancelling) {
+    return t("pages.swap.redeem-queue.cancel-redeem-btn-cancelling");
+  }
+  return isPaused
+    ? t("common.retry")
+    : t("pages.swap.redeem-queue.cancel-redeem-btn-cancel");
+};
+
 type Props = {
+  flowId?: string;
   onClose: VoidFunction;
-  onSuccess: VoidFunction;
   peggedToken: TokenWithGateway;
   redeemableAmount: bigint;
 };
 
 export function CancelRedeemModal({
+  flowId,
   onClose,
-  onSuccess,
   peggedToken,
   redeemableAmount,
 }: Props) {
-  const [isCancelling, setIsCancelling] = useState(false);
+  const { mutate: retry } = useFlowCommand();
+  const { mutate: runFlow } = useStartFlow("gateway.cancel-redeem-request");
   const { t } = useTranslation();
+  const { data: walletClient } = useEthereumWalletClient();
+  const publicClient = useEthereumClient();
+  const snapshot = useFlowSnapshot(flowId);
+  const { failureDescription, notice } = useFlowNotices(snapshot);
+  const isCancelling = snapshot?.status === "running";
+  const isPaused = snapshot?.status === "paused";
 
-  const { onCompleted, onFailed, onPending, onTransactionHash } =
-    useActivityTracking({
-      page: "swap",
+  const succeeded = snapshot?.status === "succeeded";
+  useEffect(
+    function closeOnSuccess() {
+      if (succeeded) {
+        onClose();
+      }
+    },
+    [onClose, succeeded],
+  );
+
+  const handleCancel = function () {
+    if (flowId && isPaused) {
+      retry(flowId);
+      return;
+    }
+    if (!walletClient || !publicClient) {
+      return;
+    }
+    const activity = {
+      page: "swap" as const,
       text: t("pages.swap.activity.cancel-redeem-text", {
         amount: formatUnits(redeemableAmount, peggedToken.decimals),
         symbol: peggedToken.symbol,
       }),
       title: `${t("nav.swap")} · ${t("pages.swap.redeem-queue.cancel-redeem")}`,
+    };
+    const toast = {
+      description: t(
+        "pages.swap.redeem-queue.cancel-redeem-toast-description",
+        { symbol: peggedToken.symbol },
+      ),
+      title: t("pages.swap.redeem-queue.cancel-redeem-toast-title"),
+    };
+    runFlow({
+      input: { address: peggedToken.gatewayAddress },
+      meta: {
+        peggedToken,
+        redeemableAmount,
+        tracked: [{ activity, stepId: "cancel", toast }],
+        type: "gateway.cancel-redeem-request",
+      },
+      publicClient,
+      walletClient,
     });
-
-  const { mutate } = useCancelRedeemRequest({
-    onEmitter(emitter) {
-      emitter.on("pre-cancel-redeem-request", () => setIsCancelling(true));
-      emitter.on("user-signed-cancel-redeem-request", function (hash) {
-        onTransactionHash(hash);
-        onPending();
-      });
-      emitter.on("cancel-redeem-request-transaction-succeeded", function () {
-        onCompleted();
-        onClose();
-        onSuccess();
-      });
-      emitter.on("cancel-redeem-request-failed", function () {
-        onFailed();
-        setIsCancelling(false);
-      });
-      emitter.on("cancel-redeem-request-failed-validation", function () {
-        onFailed();
-        setIsCancelling(false);
-      });
-      emitter.on("cancel-redeem-request-transaction-reverted", function () {
-        onFailed();
-        setIsCancelling(false);
-      });
-      emitter.on("user-signing-cancel-redeem-request-error", function () {
-        onFailed();
-        setIsCancelling(false);
-      });
-      emitter.on("unexpected-error", function () {
-        onFailed();
-        setIsCancelling(false);
-      });
-    },
-    peggedToken,
-    redeemableAmount,
-  });
+  };
 
   return (
     <Modal
@@ -84,10 +112,15 @@ export function CancelRedeemModal({
               {t("pages.swap.redeem-queue.cancel-redeem")}
             </h4>
             <p className="text-b-regular text-gray-500">
-              {t("pages.swap.redeem-queue.cancel-redeem-description", {
-                symbol: peggedToken.symbol,
-              })}
+              {failureDescription ??
+                t(
+                  isPaused
+                    ? "pages.swap.redeem-queue.cancel-redeem-failed"
+                    : "pages.swap.redeem-queue.cancel-redeem-description",
+                  { symbol: peggedToken.symbol },
+                )}
             </p>
+            {notice}
           </div>
           <div className="flex gap-3 *:flex-1 [&_button]:w-full">
             <Button
@@ -101,13 +134,11 @@ export function CancelRedeemModal({
             <RequireWalletConnected size="xSmall">
               <GeoRestrictedButton
                 disabled={isCancelling}
-                onClick={() => mutate()}
+                onClick={handleCancel}
                 size="xSmall"
                 variant="danger"
               >
-                {isCancelling
-                  ? t("pages.swap.redeem-queue.cancel-redeem-btn-cancelling")
-                  : t("pages.swap.redeem-queue.cancel-redeem-btn-cancel")}
+                {getCancelLabel({ isCancelling, isPaused, t })}
               </GeoRestrictedButton>
             </RequireWalletConnected>
           </div>

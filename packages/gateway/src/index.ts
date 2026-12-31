@@ -1,7 +1,8 @@
-import type { Client, WalletClient } from "viem";
+import type { Client } from "viem";
 
 import {
   getGateway,
+  getMaxDeposit,
   getMaxMint,
   getMaxWithdraw,
   getMintFee,
@@ -38,17 +39,12 @@ export {
 
 export type { CancelRedeemRequestParams };
 
-export {
-  type CancelRedeemRequestEvents,
-  type DepositEvents,
-  type RedeemEvents,
-  type RequestRedeemEvents,
-} from "./types.ts";
-
 // Export factory functions for .extend() pattern
 export const gatewayPublicActions = () => (client: Client) => ({
   getGateway: (params: Parameters<typeof getGateway>[1]) =>
     getGateway(client, params),
+  getMaxDeposit: (params: Parameters<typeof getMaxDeposit>[1]) =>
+    getMaxDeposit(client, params),
   getMaxMint: (params: Parameters<typeof getMaxMint>[1]) =>
     getMaxMint(client, params),
   getMaxWithdraw: (params: Parameters<typeof getMaxWithdraw>[1]) =>
@@ -79,7 +75,7 @@ export const gatewayPublicActions = () => (client: Client) => ({
     previewWithdraw(client, params),
 });
 
-export const gatewayWalletActions = () => (client: WalletClient) => ({
+export const gatewayWalletActions = () => (client: Client) => ({
   cancelRedeemRequest: (params: CancelRedeemRequestParams) =>
     cancelRedeemRequest(client, params),
   deposit: (params: DepositParams) => deposit(client, params),

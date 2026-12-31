@@ -7,6 +7,8 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { isGeoRestricted } from "utils/geoRestriction";
 
+import { useSwapInProgress } from "./useSwapInProgress";
+
 const Container = ({ children }: { children: ReactNode }) => (
   <div className="mt-2 flex w-full flex-col border-t border-gray-200 px-2 py-3">
     {children}
@@ -20,6 +22,7 @@ type Props = {
   isActiveError?: boolean;
   isAllowanceError: boolean;
   isLoading: boolean;
+  isMaxDepositError?: boolean;
   isPreviewError: boolean;
 };
 
@@ -30,9 +33,11 @@ export function SubmitButton({
   isActiveError = false,
   isAllowanceError,
   isLoading,
+  isMaxDepositError = false,
   isPreviewError,
 }: Props) {
   const { t } = useTranslation();
+  const isSwapInProgress = useSwapInProgress();
 
   const buttonProps = {
     disabled: true,
@@ -52,6 +57,14 @@ export function SubmitButton({
   }
 
   function renderButton() {
+    if (isSwapInProgress) {
+      return (
+        <Button {...buttonProps}>
+          {t("pages.swap.form.swap-in-progress")}
+        </Button>
+      );
+    }
+
     if (isActive === false) {
       return (
         <Button {...buttonProps}>{t("pages.swap.form.swaps-paused")}</Button>
@@ -74,6 +87,14 @@ export function SubmitButton({
     if (isAllowanceError) {
       return (
         <Button {...buttonProps}>{t("pages.swap.form.allowance-error")}</Button>
+      );
+    }
+
+    if (isMaxDepositError) {
+      return (
+        <Button {...buttonProps}>
+          {t("pages.swap.form.deposit-cap-error")}
+        </Button>
       );
     }
 

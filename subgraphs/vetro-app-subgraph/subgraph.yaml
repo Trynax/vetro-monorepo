@@ -96,6 +96,11 @@ dataSources:
       apiVersion: 0.0.9
       language: wasm/assemblyscript
       entities:
+        - GatewayState
+        - GatewayTokenFee
+        - RevenueEvent
+        - RevenueTotal
+        - RevenueWeek
         - TvlHistory
         - TvlTokenHistory
       abis:
@@ -105,12 +110,24 @@ dataSources:
           file: ./abis/PeggedToken.json
         - name: Treasury
           file: ./abis/Treasury.json
+      eventHandlers:
+        - event: Deposit(indexed address,uint256,uint256,indexed address)
+          handler: handleDeposit
+        - event: MintFeeUpdated(indexed address,uint256,uint256)
+          handler: handleMintFeeUpdated
+        - event: RedeemFeeUpdated(indexed address,uint256,uint256)
+          handler: handleRedeemFeeUpdated
+        - event: Withdraw(indexed address,uint256,uint256,indexed address)
+          handler: handleWithdraw
       blockHandlers:
         - handler: handleBlock
           filter:
             kind: polling
             every: 300 # blocks in 1h
-      file: ./src/tvl.ts
+        - handler: handleGatewayStart
+          filter:
+            kind: once
+      file: ./src/gateway.ts
   - kind: ethereum
     name: vetBTCGateway
     network: mainnet
@@ -123,6 +140,11 @@ dataSources:
       apiVersion: 0.0.9
       language: wasm/assemblyscript
       entities:
+        - GatewayState
+        - GatewayTokenFee
+        - RevenueEvent
+        - RevenueTotal
+        - RevenueWeek
         - TvlHistory
         - TvlTokenHistory
       abis:
@@ -132,9 +154,89 @@ dataSources:
           file: ./abis/PeggedToken.json
         - name: Treasury
           file: ./abis/Treasury.json
+      eventHandlers:
+        - event: Deposit(indexed address,uint256,uint256,indexed address)
+          handler: handleDeposit
+        - event: MintFeeUpdated(indexed address,uint256,uint256)
+          handler: handleMintFeeUpdated
+        - event: RedeemFeeUpdated(indexed address,uint256,uint256)
+          handler: handleRedeemFeeUpdated
+        - event: Withdraw(indexed address,uint256,uint256,indexed address)
+          handler: handleWithdraw
       blockHandlers:
         - handler: handleBlock
           filter:
             kind: polling
             every: 300 # blocks in 1h
-      file: ./src/tvl.ts
+        - handler: handleGatewayStart
+          filter:
+            kind: once
+      file: ./src/gateway.ts
+templates:
+  - kind: ethereum
+    name: PeggedToken
+    network: mainnet
+    source:
+      abi: PeggedToken
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.9
+      language: wasm/assemblyscript
+      entities:
+        - GatewayState
+        - Vault
+        - WhitelistedTokenState
+      abis:
+        - name: PeggedToken
+          file: ./abis/PeggedToken.json
+        - name: Treasury
+          file: ./abis/Treasury.json
+      eventHandlers:
+        - event: UpdatedTreasury(indexed address,indexed address)
+          handler: handleUpdatedTreasury
+      file: ./src/revenue.ts
+  - kind: ethereum
+    name: Treasury
+    network: mainnet
+    source:
+      abi: Treasury
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.9
+      language: wasm/assemblyscript
+      entities:
+        - Vault
+        - WhitelistedTokenState
+      abis:
+        - name: Treasury
+          file: ./abis/Treasury.json
+      eventHandlers:
+        - event: AddedToWhitelist(indexed address,indexed address,indexed address)
+          handler: handleAddedToWhitelist
+      file: ./src/revenue.ts
+  - kind: ethereum
+    name: YieldVault
+    network: mainnet
+    source:
+      abi: YieldVault
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.9
+      language: wasm/assemblyscript
+      entities:
+        - RevenueEvent
+        - RevenueTotal
+        - RevenueWeek
+        - StrategyRevenue
+      abis:
+        - name: Gateway
+          file: ./abis/Gateway.json
+        - name: YieldVault
+          file: ./abis/YieldVault.json
+      eventHandlers:
+        - event: EarningReported(indexed address,uint256,uint256,uint256,uint256,uint256,uint256)
+          handler: handleEarningReported
+          receipt: true
+        - event: LossReported(indexed address,uint256)
+          handler: handleLossReported
+      file: ./src/revenue.ts

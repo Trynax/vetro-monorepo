@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { applySlippage, sanitizeSlippage } from "../../src/utils/slippage";
 
 describe("applySlippage", function () {
-  it("returns the full preview when slippage is 0 (auto)", function () {
+  it("returns the full preview when slippage is 0", function () {
     expect(applySlippage({ preview: 1_000_000n, slippage: 0 })).toBe(
       1_000_000n,
     );

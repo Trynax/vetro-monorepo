@@ -12,6 +12,7 @@ vi.mock("viem/actions", () => ({
 const validParameters = {
   amount: BigInt(1000),
   destinationChainId: hemi.id,
+  minAmount: BigInt(990),
   oftAddress: "0x1234567890123456789012345678901234567890" as Address,
   recipient: "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as Address,
 };
@@ -79,6 +80,15 @@ describe("quoteSend", function () {
     );
   });
 
+  it("should throw an error if minAmount is missing", async function () {
+    const { minAmount, ...parameters } = validParameters;
+    // @ts-expect-error - Testing invalid input
+    await expect(quoteSend(client, parameters)).rejects.toThrow(
+      "Min amount must be a bigint",
+    );
+    expect(readContract).not.toHaveBeenCalled();
+  });
+
   it("should throw an error if minAmount is not a bigint", async function () {
     const parameters = { ...validParameters, minAmount: 1000 };
     // @ts-expect-error - Testing invalid input
@@ -126,7 +136,7 @@ describe("quoteSend", function () {
           composeMsg: "0x",
           dstEid: 30329,
           extraOptions: "0x",
-          minAmountLD: validParameters.amount,
+          minAmountLD: validParameters.minAmount,
           oftCmd: "0x",
           to: padHex(validParameters.recipient, { size: 32 }),
         },
@@ -135,20 +145,5 @@ describe("quoteSend", function () {
       functionName: "quoteSend",
     });
     expect(result).toEqual(fee);
-  });
-
-  it("should propagate explicit minAmount into minAmountLD", async function () {
-    const fee = { lzTokenFee: 0n, nativeFee: 1_000_000_000n };
-    vi.mocked(readContract).mockResolvedValueOnce(fee);
-
-    const minAmount = validParameters.amount - 10n;
-    await quoteSend(client, { ...validParameters, minAmount });
-
-    expect(readContract).toHaveBeenCalledWith(
-      client,
-      expect.objectContaining({
-        args: [expect.objectContaining({ minAmountLD: minAmount }), false],
-      }),
-    );
   });
 });

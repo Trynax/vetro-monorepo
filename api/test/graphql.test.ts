@@ -34,6 +34,22 @@ describe("graphql/runQuery", function () {
     );
   });
 
+  it("preserves GraphQL status values on upstream errors", async function () {
+    vi.mocked(postJson).mockResolvedValue({
+      errors: [
+        {
+          message: "No results matching given parameters",
+          status: "NOT_FOUND",
+        },
+      ],
+    });
+
+    const error = await runQuery({ query, url }).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(UpstreamGraphQLError);
+    expect((error as UpstreamGraphQLError).status).toEqual(["NOT_FOUND"]);
+  });
+
   it("throws an upstream error when there is no response", async function () {
     vi.mocked(postJson).mockResolvedValue(undefined);
 

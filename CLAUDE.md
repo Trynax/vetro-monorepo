@@ -16,7 +16,7 @@ The `web/` app exposes the Swap, Earn, Borrow, Bridge, Liquidity, and Analytics 
 ### JavaScript/TypeScript
 
 - **Alphabetical sorting**: Sort named import members alphabetically
-- **Function declarations**: Use full function expressions, not arrow functions. Exception: single-expression arrow functions with implicit returns are allowed (e.g., `const foo = () => 0;` or `array.filter(element => element > 45)`)
+- **Function declarations**: Use `function` syntax, not arrow functions. Exception: single-expression arrow functions with implicit returns are allowed (e.g., `const foo = () => 0;` or `array.filter(element => element > 45)`)
 - **Variable naming**: Use camelCase for variables
 - **Function parameters**: Use an object for functions requiring 3+ parameters. Exception: facade/adapter functions may maintain their original signature
 - **Comparing addresses**: When comparing `Address` values (the type from `viem`), prefer `isAddressEqual` imported from `viem` over direct equality checks
@@ -27,12 +27,14 @@ The `web/` app exposes the Swap, Earn, Borrow, Bridge, Liquidity, and Analytics 
 
 ### Web app (`web/`)
 
+- **Confirmed values**: Send the amount and min-out the form showed, not a quote fetched after the click; slippage covers moves since then. Only a resend quotes again (`web/TX-FLOWS.md`). A step that spends an earlier step's output sends the amount received.
 - **Geo-blocking**: Every action that sends a transaction must be disabled when `isGeoRestricted()` (`web/src/utils/geoRestriction.ts`) returns true. This includes actions that only return funds to the user (claim, withdraw, cancel, repay). It also includes buttons inside drawers and modals (confirm, submit, Retry), even when they open only from a blocked button.
   - For a plain button, use `GeoRestrictedButton` (`web/src/components/geoRestrictedButton.tsx`). It disables the button, shows the `common.geo-restriction-title` tooltip, and checks again on click. If the button needs its own tooltip, pass it in the `tooltip` prop. Do not wrap it in another `Tooltip`.
   - The tooltip wraps the button in a `w-fit` element. If a parent sizes its children (`*:flex-1`, `*:w-full`), also add `[&_button]:w-full`.
   - For other controls (form submit buttons, icon buttons), check `isGeoRestricted()` in the component that renders the control.
 - **Values the chain knows**: Don't hardcode gas limits, terms hashes, prices, ratios or decimals that the chain can provide. Estimate gas for the real call and read the rest on-chain. If a constant can't be avoided, comment where it comes from and verify it against that source. A value that rarely changes may be hardcoded as `placeholderData` for a `useQuery` hook that still reads it on-chain, so the UI renders fast and corrects itself if the value changes (e.g. `knownTokens`, `protocolGraph`). Exception: mock values used during development are fine behind a feature flag (`web/src/utils/featureFlags.ts`).
 - **Keyboard and touch**: Every interactive element must work with the keyboard (Enter, Space, Escape) and on touch screens, so no content may be reachable only on hover. Collapsed or hidden content must not take focus (use `inert` or unmount it). UI that closes on a timer pauses while it has focus, as well as on hover.
+- **Sequences of transactions**: Implement them as tx-flows. Read `web/TX-FLOWS.md`.
 - **Time-based status**: A status that depends on a timestamp (eligible, ready, expired, open) must update when that time passes, not only on the next fetch.
 
 ### TypeScript
@@ -52,18 +54,24 @@ The `web/` app exposes the Swap, Earn, Borrow, Bridge, Liquidity, and Analytics 
 - **Tests must be able to fail**: A test must fail if the behavior in its title breaks. Perform the action it names (focus, retry, submit) and assert the result. Use non-default inputs, such as a non-zero min-out, so a dropped parameter shows up.
 - **Isolation**: Reset shared state between tests, such as the pointer position, timers and mocks, so a test doesn't depend on the one before it.
 
+### Docs
+
+- **READMEs**: A README is an overview: what the workspace is, how to set it up and use it, and its contract. Update it only when someone using the workspace (a caller, an operator, a developer running it) needs to know about the change to keep using it correctly. Put the non-obvious why in a comment or TSDoc next to the code, and the rest in the PR description. The workspace lines below say what a README must keep, not all it may hold: keep anything else that passes the test.
+
 ### Packages (`packages/`)
 
+- **Export functions**: Export functions as declarations (`export function x()`); lint enforces it.
 - **Contract address param**: Name the target contract's param `address` in new actions, as viem does. Some older actions use `vaultAddress`/`gatewayAddress`/`oftAddress`; don't copy those names.
-- **Write actions**: Return `{ emitter, promise }` via `to-promise-event`, even for single transactions. Wrap third-party write actions that return a bare hash instead of re-exporting them.
-- **Error paths**: Write-action tests cover every error event the action emits (validation, user rejection, failed transaction), as the sibling actions' tests do.
-- **README sync**: The package README documents every `/actions` export and its params (including `encode*` helpers). Update it in the same change.
-- **Match sibling packages**: A new package or action follows the closest existing one (`earn`, `gateway`, `bridge`) in validation, error events, the order of steps and test coverage. Note each intended difference in the PR.
+- **Write actions**: Send one transaction and return the hash. When the contract has on-chain flags, a separate `check*` action reads them and returns the reason, or `undefined`.
+  - Exception, in migration to `@vetro-protocol/tx-flow`: the write actions of all packages other than `bridge`, `earn` and `gateway` still return `{ emitter, promise }` via `to-promise-event`. Don't add new actions in that form.
+- **Error paths**: Write-action tests cover each reason that the action and its `check*` action give (no account or chain, validation, on-chain flags), and the error of `writeContract`, as the `gateway` tests do.
+- **README**: Purpose, how it works where the caller must know (e.g. auto-approval, dust), examples where they help, each export with one line on what it does or returns and its non-obvious defaults, and the events with when they fire; for `cli`, commands, flags and output format. Param details go in TSDoc on the params type.
+- **Match sibling packages**: A new package or action follows the closest migrated one (`gateway`) in validation, `check*` reasons and test coverage. Note each intended difference in the PR.
 - **Write action safety**:
   - Min-out params are required, with no `0n` default.
   - The signer is the wallet client's account, not a separate `account` param.
-  - On-chain flags such as `enabled` are checked before sending.
-  - A LayerZero fee is quoted again after any approval, right before the send. Check the native balance against the fee plus gas before the first transaction and again before the send.
+  - On-chain flags such as `enabled` are checked before sending: the flow calls the `check*` action in the `before` of the step.
+  - Read every on-chain condition that can make a send fail (e.g. a fee, a cap) right before that send, in the `before` of its step: an approval or an earlier step can wait for minutes, and the condition can change meanwhile. Values the user confirmed (e.g. a min-out) are not conditions: see **Confirmed values**. Before the first transaction, also check what can block a later one (e.g. native balance for a fee plus gas, a cap), so the user doesn't pay for an approval that leads nowhere.
 - **OFT amounts**: Amounts that cross an OFT lose the dust below the shared decimals. Use the received amount for what the destination holds, and keep the sent or minted amount where accounting needs both.
 
 ### API project
@@ -76,10 +84,11 @@ Endpoints:
 - **Caching**: Don't cache a response, with `cache()` or `Cache-Control`, when the server checks its values against live config or env vars. Clients would read stale values after a deploy.
 - **Upstream failures**: When an upstream fetch fails, keep the last good cached value. Never write partial data to the cache, and never return 200 with missing values replaced by zero. A response with a missing or non-finite value (`NaN`, a missing field, or `null` coerced to `0`) counts as a failure, unless the field is documented as nullable. A missing value may be `null` only when `api/README.md` documents the field as nullable and clients show it as unknown (e.g. `apr` and `volumeUsd24h` on `/liquidity/pools`).
 
-When changing the API in `api/src/` in a way that affects external behavior — adding, removing, or modifying an endpoint's URL, params, response shape (field names, types, and nullability), sample data, or error semantics — review and update `api/README.md` in the same change. Code is the source of truth; the README must reflect it.
+`api/README.md`: URL, params, one sample response, units, nullability, status codes, how soon an address's own changes show up, env vars, and setup and deploy commands.
 
 ### Subgraphs and indexers (`subgraphs/`)
 
+- **README**: What it indexes, the meaning of its entities and fields, setup (prerequisites, env vars, commands) and the deployment procedure.
 - **Requester**: Take the user from the event's account param, never from `tx.from`, which is the relayer or bundler for Safe and ERC-4337 wallets.
 - **Reading lists**: Never rely on the default `first` (100). Page with `paginateSubgraphQuery` or `paginateHasuraQuery` (`api/src/`), with a cursor on the full sort order. When the set can change between pages, such as open tickets, read an aggregate entity instead of summing the pages.
 - **Ordering**: Sort keys must give a total order. Break ties by block, log index and id.

@@ -2,6 +2,7 @@ import {
   type Address,
   type TransactionReceipt,
   type WalletClient,
+  zeroAddress,
   zeroHash,
 } from "viem";
 import { waitForTransactionReceipt, writeContract } from "viem/actions";
@@ -73,6 +74,26 @@ describe("cancelRedeem", function () {
     expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
       "account is not defined on wallet",
     );
+  });
+
+  it("rejects a zero router address without sending a transaction", async function () {
+    const { emitter, promise } = cancelRedeem(mockWalletClient, {
+      ...validParameters,
+      address: zeroAddress,
+    });
+
+    const onFailedValidation = vi.fn();
+    const onSettled = vi.fn();
+    emitter.on("tx-failed-validation", onFailedValidation);
+    emitter.on("tx-settled", onSettled);
+
+    await promise;
+
+    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
+      "invalid router address",
+    );
+    expect(writeContract).not.toHaveBeenCalled();
+    expect(onSettled).toHaveBeenCalledOnce();
   });
 
   it("emits 'tx-failed-validation' when requestId is zero", async function () {

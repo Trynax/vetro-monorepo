@@ -1,12 +1,13 @@
 import { QueryResult } from "components/base/queryResult";
 import { SegmentedControl } from "components/base/segmentedControl";
+import { ChartContainer } from "components/chartContainer";
 import { ChartPlaceholder } from "components/chartPlaceholders";
 import { ClockRevertedIcon } from "components/icons/clockRevertedIcon";
 import {
   type AprHistoryEntry,
   useAprHistory,
 } from "hooks/borrow/useAprHistory";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Skeleton from "react-loading-skeleton";
 import {
@@ -29,7 +30,6 @@ import {
   VictoryChart,
   VictoryLine,
   VictoryTooltip,
-  VictoryVoronoiContainer,
 } from "victory";
 import type { Hash } from "viem";
 
@@ -98,13 +98,14 @@ function ChartTooltipLabel({
 export function HistoricApr({ marketId }: Props) {
   const { i18n, t } = useTranslation();
   const [period, setPeriod] = useState<ChartPeriod>("1m");
+  const titleId = useId();
   const aprHistoryQuery = useAprHistory(marketId, period);
   const { data: chartData, isError, refetch } = aprHistoryQuery;
 
   return (
     <div className="px-3 py-6 xl:px-14">
       <div className="flex items-center justify-between">
-        <span className="text-b-medium text-gray-900">
+        <span className="text-b-medium text-gray-900" id={titleId}>
           {t("pages.borrow.historic-apr")}
         </span>
         <ClockRevertedIcon className="text-blue-500" />
@@ -137,7 +138,7 @@ export function HistoricApr({ marketId }: Props) {
         {chartData !== undefined ? (
           <VictoryChart
             containerComponent={
-              <VictoryVoronoiContainer
+              <ChartContainer
                 labelComponent={
                   <VictoryTooltip
                     {...tooltipProps}
@@ -146,6 +147,7 @@ export function HistoricApr({ marketId }: Props) {
                     }
                   />
                 }
+                labelledBy={titleId}
                 labels={({ datum }: { datum: { x: number; y: number } }) =>
                   `${formatDate(datum.x / 1000, i18n.language)}  ${formatPercentage(datum.y)}`
                 }

@@ -8,7 +8,9 @@ import { getBlock } from "viem/actions";
 
 import { parseReceiver, parseRequestId } from "../../../lib/args.ts";
 import { type GlobalOptions, createVetroClient } from "../../../lib/client.ts";
+import { checkTicketOpen, checkTicketReady } from "../../../lib/exitTickets.ts";
 import { printTransactionRequest } from "../../../lib/output.ts";
+import { skipStateChecksOption } from "../../../lib/stateChecks.ts";
 import { resolveStakingToken } from "../../../lib/tokens.ts";
 
 export function register(variableYield: Command) {
@@ -31,8 +33,14 @@ export function register(variableYield: Command) {
       "Address receiving the pegged token",
       parseReceiver,
     )
+    .addOption(skipStateChecksOption())
     .action(async function (
-      options: { receiver: Address; requestId: bigint; token: string },
+      options: {
+        receiver: Address;
+        requestId: bigint;
+        skipStateChecks?: true;
+        token: string;
+      },
       command: Command,
     ) {
       const { chainId, client } = await createVetroClient(
@@ -43,22 +51,24 @@ export function register(variableYield: Command) {
         value: options.token,
       });
 
-      const [{ assets, claimableAt }, { timestamp }] = await Promise.all([
+      const [{ assets, claimableAt }, block] = await Promise.all([
         getRequestDetails(client, {
           address: stakingVault,
           requestId: options.requestId,
         }),
-        getBlock(client),
+        options.skipStateChecks ? undefined : getBlock(client),
       ]);
-      if (assets === 0n) {
-        throw new Error(
-          `No open exit ticket "${options.requestId}" on the vault of "${options.token}": it was never opened, or it was claimed or cancelled`,
-        );
-      }
-      if (timestamp < claimableAt) {
-        throw new Error(
-          `Exit ticket "${options.requestId}" is still in cooldown: it is ready at ${claimableAt}, and the latest block is at ${timestamp}`,
-        );
+      checkTicketOpen({
+        assets,
+        requestId: options.requestId,
+        token: options.token,
+      });
+      if (block) {
+        checkTicketReady({
+          claimableAt,
+          requestId: options.requestId,
+          timestamp: block.timestamp,
+        });
       }
 
       printTransactionRequest({

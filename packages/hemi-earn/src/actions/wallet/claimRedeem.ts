@@ -1,3 +1,4 @@
+import { isAddressValid } from "@vetro-protocol/core";
 import { EventEmitter } from "events";
 import { toPromiseEvent } from "to-promise-event";
 import {
@@ -33,6 +34,11 @@ const runClaimRedeem = (
           "tx-failed-validation",
           "account is not defined on wallet",
         );
+        return;
+      }
+
+      if (!isAddressValid(address)) {
+        emitter.emit("tx-failed-validation", "invalid router address");
         return;
       }
 

@@ -6,11 +6,13 @@ import {
   type Address,
   type Hex,
   decodeFunctionData,
+  encodeFunctionData,
   formatUnits,
   isAddressEqual,
   numberToHex,
   parseEventLogs,
   parseUnits,
+  zeroAddress,
 } from "viem";
 import {
   getBlock,
@@ -295,6 +297,37 @@ describe("variable-yield unstake", function () {
     });
   });
 
+  it("prints the calldata while the cooldown is disabled with --skip-state-checks", async function () {
+    await withSnapshot({
+      rpcUrl,
+      async run() {
+        await setStakingCooldown({
+          enabled: false,
+          rpcUrl,
+          vault: sVusdAddress,
+        });
+        const { exitCode, stderr } = await runCliRaw(
+          unstakeVusd(["--amount", amount]),
+        );
+        expect(exitCode).toBe(1);
+        expect(JSON.parse(stderr).error).toBe(
+          `The cooldown is disabled: the vault takes a one-step withdraw for "${vusd.symbol}"; use instant-withdraw instead`,
+        );
+
+        const request = await runCli<TransactionRequest>(
+          unstakeVusd(["--amount", amount, "--skip-state-checks"]),
+        );
+        expect(request.data).toBe(
+          encodeFunctionData({
+            abi: stakingVaultAbi,
+            args: [parseUnits(amount, vusd.decimals), TEST_ADDRESS],
+            functionName: "requestWithdraw",
+          }),
+        );
+      },
+    });
+  });
+
   it("rejects --amount and --shares together", async function () {
     const { exitCode, stderr } = await runCliRaw(
       unstakeVusd(["--amount", amount, "--shares", amount]),
@@ -376,6 +409,24 @@ describe("variable-yield unstake", function () {
     );
     expect(exitCode).toBe(1);
     expect(stderr).toContain('Invalid address: "notanaddress"');
+  });
+
+  it("rejects the zero address as --account, also with --skip-state-checks", async function () {
+    const { exitCode, stderr } = await runCliRaw(
+      unstakeOnFork([
+        "--token",
+        vusd.symbol,
+        "--amount",
+        amount,
+        "--account",
+        zeroAddress,
+        "--skip-state-checks",
+      ]),
+    );
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(
+      `Account cannot be the zero address: "${zeroAddress}"`,
+    );
   });
 
   it.for([

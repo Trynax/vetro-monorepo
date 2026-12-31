@@ -9,7 +9,8 @@ export const getPendingActivitiesToReconcile = ({
   activities: Activity[];
 }) =>
   activities.filter(
-    (activity) => activity.status === "pending" && activity.page !== "bridge",
+    ({ chainId, page, status }) =>
+      status === "pending" && (page !== "bridge" || chainId !== undefined),
   );
 
 // Fresh activities can retry transient lookup errors, but stale activities
@@ -30,7 +31,7 @@ export const shouldStopPendingActivityPolling = ({
 
 export const createPendingActivityStatus = (publicClient: Client) =>
   async function getPendingActivityStatus(activity: Activity) {
-    if (activity.status !== "pending" || activity.page === "bridge") {
+    if (activity.status !== "pending") {
       return undefined;
     }
 

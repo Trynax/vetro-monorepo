@@ -1,10 +1,10 @@
 import { useDebounce } from "@hemilabs/react-hooks/useDebounce";
+import { DEFAULT_SLIPPAGE } from "@vetro-protocol/core";
 import { usePeggedTokensByGateway } from "hooks/usePeggedTokensByGateway";
 import { useSwapMode } from "hooks/useSwapMode";
 import { useWhitelistedTokens } from "hooks/useWhitelistedTokens";
 import { useCallback, useReducer } from "react";
 import type { TokenWithGateway } from "types";
-import { DEFAULT_SLIPPAGE } from "utils/slippage";
 import { parseTokenUnits } from "utils/token";
 import { type Address, isAddressEqual } from "viem";
 

@@ -65,6 +65,14 @@ const canRequestRedeem = async function ({
     return { canRedeem: false, reason: "invalid shares amount" };
   }
 
+  if (!isAddressValid(address)) {
+    return { canRedeem: false, reason: "invalid router address" };
+  }
+
+  if (!isAddressValid(asset)) {
+    return { canRedeem: false, reason: "invalid asset" };
+  }
+
   if (!isAddressValid(operator)) {
     return { canRedeem: false, reason: "invalid operator" };
   }
@@ -118,10 +126,7 @@ const runRequestRedeem = (
         receiver,
         shares,
         walletClient,
-      }).catch(() => ({
-        canRedeem: false as const,
-        reason: "failed to validate inputs",
-      }));
+      });
 
       if (!validation.canRedeem) {
         emitter.emit("withdraw-failed-validation", validation.reason);
@@ -214,6 +219,19 @@ const runRequestRedeem = (
           return;
         }
         emitter.emit("quote-succeeded", refreshedFee);
+
+        // The approval cost gas, so the balance that passed the first check may no longer cover the fee.
+        const refreshedBalance = await getBalance(walletClient, {
+          address: account.address,
+        });
+        if (refreshedBalance < refreshedFee) {
+          emitter.emit(
+            "withdraw-failed-validation",
+            "insufficient balance for fee",
+          );
+          return;
+        }
+
         nativeFee = refreshedFee;
       }
 

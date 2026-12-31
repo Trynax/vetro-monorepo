@@ -3,6 +3,7 @@ import { EventEmitter } from "events";
 import { toPromiseEvent } from "to-promise-event";
 import {
   type Address,
+  type Client,
   type TransactionReceipt,
   type WalletClient,
   encodeFunctionData,
@@ -18,6 +19,7 @@ import { hemiEarnRouterAbi } from "../../abi/hemiEarnRouterAbi.ts";
 import { hemiEarnRouterAddress } from "../../constants.ts";
 import type { RequestDepositEvents } from "../../types.ts";
 import { resolveApprovalAmount } from "../../utils.ts";
+import { readRemoteMaxDeposit } from "../internal/readRemoteMaxDeposit.ts";
 import { getAssetData } from "../public/getAssetData.ts";
 import { quoteDeposit } from "../public/quoteDeposit.ts";
 
@@ -27,6 +29,7 @@ type RequestDepositParams = {
   approvalAmount?: bigint;
   asset: Address;
   callbackFee: bigint;
+  ethereumClient?: Client;
   // Authorized to call Agent.cancel on the remote chain; reverts if 0x0.
   operator: Address;
   receiver: Address;
@@ -38,6 +41,7 @@ const canRequestDeposit = async function ({
   address,
   amount,
   asset,
+  ethereumClient,
   operator,
   receiver,
   walletClient,
@@ -45,10 +49,14 @@ const canRequestDeposit = async function ({
   address: Address;
   amount: bigint;
   asset: Address;
+  ethereumClient?: Client;
   operator: Address;
   receiver: Address;
   walletClient: WalletClient;
-}): Promise<{ canDeposit: boolean; reason?: string }> {
+}): Promise<
+  | { canDeposit: false; reason: string }
+  | { canDeposit: true; remoteAsset: Address; remoteShare: Address }
+> {
   if (!walletClient.chain) {
     return { canDeposit: false, reason: "chain is not defined on wallet" };
   }
@@ -61,6 +69,14 @@ const canRequestDeposit = async function ({
     return { canDeposit: false, reason: "invalid amount" };
   }
 
+  if (!isAddressValid(address)) {
+    return { canDeposit: false, reason: "invalid router address" };
+  }
+
+  if (!isAddressValid(asset)) {
+    return { canDeposit: false, reason: "invalid asset" };
+  }
+
   if (!isAddressValid(operator)) {
     return { canDeposit: false, reason: "invalid operator" };
   }
@@ -69,23 +85,40 @@ const canRequestDeposit = async function ({
     return { canDeposit: false, reason: "invalid receiver" };
   }
 
-  const [{ enabled }, tokenBalance] = await Promise.all([
-    getAssetData(walletClient, { address, asset }),
-    balanceOf(walletClient, {
-      account: walletClient.account.address,
-      address: asset,
-    }),
-  ]);
+  const { enabled, remoteAsset, remoteShare } = await getAssetData(
+    walletClient,
+    { address, asset },
+  );
 
   if (!enabled) {
     return { canDeposit: false, reason: "asset is disabled" };
   }
 
+  if (ethereumClient) {
+    const remoteMaxDeposit = await readRemoteMaxDeposit({
+      ethereumClient,
+      remoteAsset,
+      remoteShare,
+    });
+
+    if (amount > remoteMaxDeposit) {
+      return {
+        canDeposit: false,
+        reason: "amount exceeds remote max deposit",
+      };
+    }
+  }
+
+  const tokenBalance = await balanceOf(walletClient, {
+    account: walletClient.account.address,
+    address: asset,
+  });
+
   if (tokenBalance < amount) {
     return { canDeposit: false, reason: "insufficient balance" };
   }
 
-  return { canDeposit: true };
+  return { canDeposit: true, remoteAsset, remoteShare };
 };
 
 const runRequestDeposit = (
@@ -96,6 +129,7 @@ const runRequestDeposit = (
     approvalAmount,
     asset,
     callbackFee,
+    ethereumClient,
     operator,
     receiver,
     sharesOutMin,
@@ -104,20 +138,18 @@ const runRequestDeposit = (
   // eslint-disable-next-line complexity -- linear request workflow with branching event emissions
   async function (emitter: EventEmitter<RequestDepositEvents>) {
     try {
-      const { canDeposit, reason } = await canRequestDeposit({
+      const validation = await canRequestDeposit({
         address,
         amount,
         asset,
+        ethereumClient,
         operator,
         receiver,
         walletClient,
-      }).catch(() => ({
-        canDeposit: false,
-        reason: "failed to validate inputs",
-      }));
+      });
 
-      if (!canDeposit) {
-        emitter.emit("deposit-failed-validation", reason!);
+      if (!validation.canDeposit) {
+        emitter.emit("deposit-failed-validation", validation.reason);
         return;
       }
 
@@ -194,6 +226,22 @@ const runRequestDeposit = (
 
         emitter.emit("approve-transaction-succeeded", approvalReceipt);
 
+        // The gateway cap can change while waiting for approval.
+        if (ethereumClient) {
+          const remoteMaxDeposit = await readRemoteMaxDeposit({
+            ethereumClient,
+            remoteAsset: validation.remoteAsset,
+            remoteShare: validation.remoteShare,
+          });
+          if (amount > remoteMaxDeposit) {
+            emitter.emit(
+              "deposit-failed-validation",
+              "amount exceeds remote max deposit",
+            );
+            return;
+          }
+        }
+
         // The approval wait has no upper bound, so the LayerZero fee may have moved.
         emitter.emit("pre-quote");
         const refreshedFee = await quote();
@@ -202,6 +250,19 @@ const runRequestDeposit = (
           return;
         }
         emitter.emit("quote-succeeded", refreshedFee);
+
+        // The approval cost gas, so the balance that passed the first check may no longer cover the fee.
+        const refreshedBalance = await getBalance(walletClient, {
+          address: account.address,
+        });
+        if (refreshedBalance < refreshedFee) {
+          emitter.emit(
+            "deposit-failed-validation",
+            "insufficient balance for fee",
+          );
+          return;
+        }
+
         nativeFee = refreshedFee;
       }
 
@@ -270,7 +331,10 @@ export const encodeRequestDeposit = ({
   operator,
   receiver,
   sharesOutMin,
-}: Omit<RequestDepositParams, "address" | "approvalAmount"> & {
+}: Omit<
+  RequestDepositParams,
+  "address" | "approvalAmount" | "ethereumClient"
+> & {
   automatic?: boolean;
 }) =>
   encodeFunctionData({

@@ -6,7 +6,7 @@ import { hemiEarnRouterAbi } from "../../abi/hemiEarnRouterAbi.ts";
 import { hemiEarnRouterAddress } from "../../constants.ts";
 
 // The LayerZero peer is a left-padded bytes32; the Agent address is its trailing 20 bytes.
-export const getAgentAddress = async function (
+export async function getAgentAddress(
   client: Client,
   { address = hemiEarnRouterAddress }: { address?: Address } = {},
 ) {
@@ -24,4 +24,4 @@ export const getAgentAddress = async function (
   });
 
   return getAddress(slice(peer, 12));
-};
+}

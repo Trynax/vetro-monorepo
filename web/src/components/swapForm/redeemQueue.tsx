@@ -1,34 +1,45 @@
 import { useNativeBalance } from "@hemilabs/react-hooks/useNativeBalance";
-import type { FetchStatus, QueryStatus } from "@tanstack/react-query";
+import { DEFAULT_SLIPPAGE } from "@vetro-protocol/core";
 import { SectionHeader } from "components/base/sectionHeader";
-import { useActivityTracking } from "hooks/useActivityTracking";
+import { useFlowNotices } from "components/flows/useFlowNotices";
+import { isEntryOf, type RedeemEntry } from "flows/meta";
+import { getClaimFlowStatus, getRedeemOutput } from "flows/status";
 import { useAmount } from "hooks/useAmount";
+import { useEthereumClient } from "hooks/useEthereumClient";
+import { useEthereumWalletClient } from "hooks/useEthereumWalletClient";
+import { useFlowCommand } from "hooks/useFlowCommand";
 import {
   type RedeemRequest,
   useGetRedeemRequests,
 } from "hooks/useGetRedeemRequests";
 import { useMaxWithdraw } from "hooks/useMaxWithdraw";
 import { usePreviewRedeem } from "hooks/usePreviewRedeem";
-import { useRedeem } from "hooks/useRedeem";
 import { useRedeemFee } from "hooks/useRedeemFee";
+import { useStartFlow } from "hooks/useStartFlow";
 import { useSwapRedeemFees } from "hooks/useSwapRedeemFees";
 import { useTotalRedeemFees } from "hooks/useTotalRedeemFees";
 import { mainnet } from "networks/mainnet";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  isActive,
+  openForm,
+  useFlowEntry,
+  useFlowSnapshot,
+} from "stores/flowStore";
 import type { TokenWithGateway } from "types";
 import { applyBps } from "utils/bigint";
 import { getInputError } from "utils/inputError";
-import { applySlippage, DEFAULT_SLIPPAGE } from "utils/slippage";
+import { applySlippage } from "utils/slippage";
 import { formatAmount, parseTokenUnits } from "utils/token";
 import { formatUnits, isAddressEqual, parseUnits } from "viem";
+import { useAccount } from "wagmi";
 
-import { CancelRedeemModal } from "./cancelRedeemModal";
 import { ClaimRedeemDrawer } from "./claimRedeemDrawer";
 import { RedeemQueueEmptyState } from "./redeemQueueEmptyState";
 import { RedeemQueueTable } from "./redeemQueueTable";
-import { RedeemQueueToasts } from "./redeemQueueToasts";
 import { SlippageSettings } from "./slippageSettings";
+import { getClaimActivityText } from "./swapActivity";
 import { type ClaimRedeemFlowStatus } from "./types";
 
 type Props = {
@@ -36,30 +47,59 @@ type Props = {
   whitelistedTokens: TokenWithGateway[];
 };
 
-type ToastState =
-  | { peggedToken: TokenWithGateway; type: "cancel" }
-  | {
-      peggedToken: TokenWithGateway;
-      toToken: TokenWithGateway;
-      type: "redeem";
-    };
-
-type ActiveRedeemDrawerProps = {
+type ClaimRedeemFlowDrawerProps = {
   amountLocked: bigint;
+  flowId?: string;
   onClose: VoidFunction;
-  onRedeemSuccess: (toToken: TokenWithGateway) => void;
   peggedToken: TokenWithGateway;
   whitelistedTokens: TokenWithGateway[];
 };
 
-function ActiveRedeemDrawer({
+const getFormValues = ({
+  bound,
+  inputValue,
+  selectedSlippage,
+  selectedToken,
+}: {
+  bound: RedeemEntry | undefined;
+  inputValue: string;
+  selectedSlippage: number;
+  selectedToken: TokenWithGateway;
+}) => ({
+  fromInputValue: bound?.meta.fromAmount ?? inputValue,
+  slippage: bound?.flow.getSnapshot().input.slippage ?? selectedSlippage,
+  toToken: bound?.meta.toToken ?? selectedToken,
+});
+
+const getBoundOutput = function (bound: RedeemEntry, decimals: number) {
+  const amount =
+    getRedeemOutput(bound.flow.getSnapshot()) ?? bound.meta.outputAmount;
+  return {
+    amount,
+    value:
+      amount === undefined
+        ? bound.meta.outputValue
+        : formatUnits(amount, decimals),
+  };
+};
+
+export function ClaimRedeemFlowDrawer({
   amountLocked,
+  flowId,
   onClose,
-  onRedeemSuccess,
   peggedToken,
   whitelistedTokens,
-}: ActiveRedeemDrawerProps) {
+}: ClaimRedeemFlowDrawerProps) {
+  const { mutate: retry } = useFlowCommand();
+  const { mutate: runFlow } = useStartFlow("gateway.redeem");
   const { t } = useTranslation();
+  const { address: account } = useAccount();
+  const { data: walletClient } = useEthereumWalletClient();
+  const publicClient = useEthereumClient();
+  const entry = useFlowEntry(flowId);
+  const snapshot = useFlowSnapshot(flowId);
+  const bound = entry && isEntryOf(entry, "gateway.redeem") ? entry : undefined;
+  const { failureDescription, notice } = useFlowNotices(snapshot);
 
   const { data: nativeBalanceData } = useNativeBalance(mainnet.id);
   const nativeBalance = nativeBalanceData?.value;
@@ -67,12 +107,22 @@ function ActiveRedeemDrawer({
   const drawerWhitelistedTokens = whitelistedTokens.filter((wl) =>
     isAddressEqual(wl.gatewayAddress, peggedToken.gatewayAddress),
   );
-  const [toToken, setToToken] = useState<TokenWithGateway>(
+  const [selectedToken, setToToken] = useState<TokenWithGateway>(
     () => drawerWhitelistedTokens[0],
   );
-  const [flowStatus, setFlowStatus] = useState<ClaimRedeemFlowStatus>("idle");
-  const [fromInputValue, onFromInputChange] = useAmount();
-  const [slippage, setSlippage] = useState(DEFAULT_SLIPPAGE);
+  const [inputValue, onFromInputChange] = useAmount();
+  const [selectedSlippage, setSlippage] = useState(DEFAULT_SLIPPAGE);
+
+  const inputsDisabled = !!snapshot && isActive(snapshot);
+  const { fromInputValue, slippage, toToken } = getFormValues({
+    bound,
+    inputValue,
+    selectedSlippage,
+    selectedToken,
+  });
+  const flowStatus: ClaimRedeemFlowStatus = snapshot
+    ? getClaimFlowStatus(snapshot)
+    : "idle";
 
   const amountBigInt = parseTokenUnits(fromInputValue, peggedToken);
 
@@ -93,52 +143,40 @@ function ActiveRedeemDrawer({
     tokenOut: toToken.address,
   });
 
-  const outputValue = formatAmount({
-    amount: redeemPreview,
-    decimals: toToken.decimals,
-    isError: isPreviewError,
-  });
+  const boundOutput = bound && getBoundOutput(bound, toToken.decimals);
+  const outputValue =
+    boundOutput?.value ??
+    formatAmount({
+      amount: redeemPreview,
+      decimals: toToken.decimals,
+      isError: isPreviewError,
+    });
+  const outputBigInt = boundOutput ? boundOutput.amount : redeemPreview;
 
   const minAmountOut =
     redeemPreview === undefined
       ? undefined
       : applySlippage({ preview: redeemPreview, slippage });
 
-  const inputError = getInputError({
-    amount: amountBigInt,
-    maxWithdraw,
-    nativeBalance,
-    redeemPreview,
-    tokenBalance: amountLocked,
-  });
+  const inputError = inputsDisabled
+    ? undefined
+    : getInputError({
+        amount: amountBigInt,
+        maxWithdraw,
+        nativeBalance,
+        redeemPreview,
+        tokenBalance: amountLocked,
+      });
 
   const isLoading = () => maxWithdraw === undefined && !isMaxWithdrawError;
 
-  const { onCompleted, onFailed, onPending, onTransactionHash } =
-    useActivityTracking({
-      page: "swap",
-      text: t("pages.swap.activity.claim-redeem-text", {
-        fromAmount: fromInputValue,
-        fromSymbol: peggedToken.symbol,
-        toAmount: outputValue,
-        toSymbol: toToken.symbol,
-      }),
-      title: `${t("nav.swap")} · ${t("pages.swap.redeem-queue.redeem")}`,
-    });
-
-  const networkFeeQueryData = useSwapRedeemFees({
+  const networkFee = useSwapRedeemFees({
     amount: amountBigInt,
     approveAmount: undefined,
     fromToken: peggedToken,
     minAmountOut,
     tokenOut: toToken.address,
   });
-
-  const networkFee = {
-    data: networkFeeQueryData.fees,
-    fetchStatus: (amountBigInt > 0n ? "fetching" : "idle") as FetchStatus,
-    status: (networkFeeQueryData.isError ? "error" : "pending") as QueryStatus,
-  };
 
   const protocolFeeQueryData = useRedeemFee({
     gatewayAddress: peggedToken.gatewayAddress,
@@ -155,67 +193,91 @@ function ActiveRedeemDrawer({
     tokenOut: toToken.address,
   });
 
-  const redeemMutation = useRedeem({
-    onEmitter(emitter) {
-      const handleFailure = function () {
-        onFailed();
-        setFlowStatus("redeem-error");
-      };
-
-      emitter.on("pre-redeem", () => setFlowStatus("redeem-ready"));
-      emitter.on("user-signed-redeem", function (hash) {
-        onTransactionHash(hash);
-        onPending();
-        setFlowStatus("redeeming");
-      });
-      emitter.on("redeem-transaction-succeeded", function () {
-        onCompleted();
-        setFlowStatus("redeemed");
-        onRedeemSuccess(toToken);
-      });
-      emitter.on("redeem-transaction-reverted", handleFailure);
-      emitter.on("redeem-failed", handleFailure);
-      emitter.on("user-signing-redeem-error", handleFailure);
-      emitter.on("redeem-failed-validation", handleFailure);
-      emitter.on("unexpected-error", handleFailure);
-    },
-    peggedToken,
-    peggedTokenIn: amountBigInt,
-    slippage,
-    tokenOut: toToken.address,
-  });
-
   const handleMaxClick = () =>
     onFromInputChange(formatUnits(amountLocked, peggedToken.decimals));
 
   const handleSubmit = function () {
-    setFlowStatus("redeem-ready");
-    redeemMutation.mutate();
+    if (snapshot?.status === "running") {
+      return;
+    }
+    if (flowId && snapshot?.status === "paused") {
+      retry(flowId);
+      return;
+    }
+    if (
+      !account ||
+      !walletClient ||
+      !publicClient ||
+      minAmountOut === undefined
+    ) {
+      return;
+    }
+    const activity = {
+      page: "swap" as const,
+      text: getClaimActivityText({
+        fromAmount: fromInputValue,
+        fromToken: peggedToken,
+        t,
+        toAmount: outputValue,
+        toToken,
+      }),
+      title: `${t("nav.swap")} · ${t("pages.swap.redeem-queue.redeem")}`,
+    };
+    const toast = {
+      description: t("pages.swap.redeem-queue.swap-confirmed-description", {
+        symbol: toToken.symbol,
+      }),
+      title: t("pages.swap.redeem-queue.redeem-confirmed"),
+    };
+    runFlow({
+      input: {
+        address: peggedToken.gatewayAddress,
+        approveAmount: amountBigInt,
+        minAmountOut,
+        peggedToken: peggedToken.address,
+        peggedTokenIn: amountBigInt,
+        receiver: account,
+        slippage,
+        tokenOut: toToken.address,
+      },
+      meta: {
+        amountLocked,
+        fromAmount: fromInputValue,
+        fromToken: peggedToken,
+        outputAmount: redeemPreview,
+        outputValue,
+        source: "queue",
+        startedWithApproval: false,
+        toToken,
+        tracked: [{ activity, stepId: "redeem", toast }],
+        type: "gateway.redeem",
+      },
+      publicClient,
+      walletClient,
+    });
   };
-
-  function handleClose() {
-    onClose();
-    setFlowStatus("idle");
-  }
 
   return (
     <ClaimRedeemDrawer
       amountBigInt={amountBigInt}
       amountLocked={amountLocked}
+      failureDescription={failureDescription}
       flowStatus={flowStatus}
       fromAmount={fromInputValue}
       fromToken={peggedToken}
       inputError={inputError}
+      inputsDisabled={inputsDisabled}
       isLoading={isLoading()}
       isPreviewError={isPreviewError}
       networkFee={networkFee}
-      onClose={handleClose}
+      notice={notice}
+      onClose={onClose}
       onInputChange={onFromInputChange}
       onMaxClick={handleMaxClick}
       onSubmit={handleSubmit}
       onTokenChange={setToToken}
       oracleToken={toToken.address}
-      outputBigInt={redeemPreview}
+      outputBigInt={outputBigInt}
       outputValue={outputValue}
       protocolFee={protocolFeeQueryData}
       slippageControl={
@@ -231,14 +293,32 @@ function ActiveRedeemDrawer({
 
 export function RedeemQueue({ peggedToken, whitelistedTokens }: Props) {
   const { t } = useTranslation();
+  const { address: account } = useAccount();
 
   const { data: requests, isLoading } = useGetRedeemRequests();
 
-  const [activeRow, setActiveRow] = useState<RedeemRequest>();
-  const [cancelRow, setCancelRow] = useState<RedeemRequest>();
-  const [toast, setToast] = useState<ToastState>();
-
   const rows = requests ?? [];
+
+  const handleRedeem = (row: RedeemRequest) =>
+    openForm({
+      account,
+      form: {
+        amountLocked: row.amountLocked,
+        peggedToken: row.peggedToken,
+        type: "gateway.redeem",
+        whitelistedTokens,
+      },
+    });
+
+  const handleCancelRedeem = (row: RedeemRequest) =>
+    openForm({
+      account,
+      form: {
+        peggedToken: row.peggedToken,
+        redeemableAmount: row.amountLocked,
+        type: "gateway.cancel-redeem-request",
+      },
+    });
 
   return (
     <>
@@ -246,38 +326,10 @@ export function RedeemQueue({ peggedToken, whitelistedTokens }: Props) {
       <RedeemQueueTable
         data={rows}
         loading={isLoading}
-        onCancelRedeem={setCancelRow}
-        onRedeem={setActiveRow}
+        onCancelRedeem={handleCancelRedeem}
+        onRedeem={handleRedeem}
         placeholder={<RedeemQueueEmptyState peggedToken={peggedToken} />}
       />
-      {activeRow && (
-        <ActiveRedeemDrawer
-          amountLocked={activeRow.amountLocked}
-          onClose={() => setActiveRow(undefined)}
-          onRedeemSuccess={(toToken) =>
-            setToast({
-              peggedToken: activeRow.peggedToken,
-              toToken,
-              type: "redeem",
-            })
-          }
-          peggedToken={activeRow.peggedToken}
-          whitelistedTokens={whitelistedTokens}
-        />
-      )}
-      {cancelRow && (
-        <CancelRedeemModal
-          onClose={() => setCancelRow(undefined)}
-          onSuccess={() =>
-            setToast({ peggedToken: cancelRow.peggedToken, type: "cancel" })
-          }
-          peggedToken={cancelRow.peggedToken}
-          redeemableAmount={cancelRow.amountLocked}
-        />
-      )}
-      {toast && (
-        <RedeemQueueToasts onClose={() => setToast(undefined)} {...toast} />
-      )}
     </>
   );
 }

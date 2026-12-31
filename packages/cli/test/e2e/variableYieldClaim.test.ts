@@ -11,6 +11,7 @@ import {
   type Address,
   type Hex,
   decodeFunctionData,
+  encodeFunctionData,
   isAddressEqual,
   numberToHex,
   parseEventLogs,
@@ -304,6 +305,71 @@ describe("variable-yield claim", function () {
     });
   });
 
+  it("prints the calldata for a ticket in cooldown with --skip-state-checks", async function () {
+    await withSnapshot({
+      rpcUrl,
+      async run() {
+        const ticket = await requestWithdraw({
+          assets,
+          rpcUrl,
+          vault: sVusdAddress,
+        });
+        const { timestamp } = await getBlock(publicClient);
+
+        const { exitCode, stderr } = await runCliRaw(
+          claimArgs({ requestId: ticket.requestId }),
+        );
+        expect(exitCode).toBe(1);
+        expect(JSON.parse(stderr).error).toBe(
+          `Exit ticket "${ticket.requestId}" is still in cooldown: it is ready at ${ticket.claimableAt}, and the latest block is at ${timestamp}`,
+        );
+
+        const request = await runCli<TransactionRequest>([
+          ...claimArgs({ requestId: ticket.requestId }),
+          "--skip-state-checks",
+        ]);
+        expect(request.data).toBe(
+          encodeFunctionData({
+            abi: stakingVaultAbi,
+            args: [ticket.requestId, receiver],
+            functionName: "claimWithdraw",
+          }),
+        );
+      },
+    });
+  });
+
+  it("pays a ticket from calldata built during its cooldown once the cooldown ends", async function () {
+    await withSnapshot({
+      rpcUrl,
+      async run() {
+        const ticket = await requestWithdraw({
+          assets,
+          rpcUrl,
+          vault: sVusdAddress,
+        });
+        const request = await runCli<TransactionRequest>([
+          ...claimArgs({ requestId: ticket.requestId }),
+          "--skip-state-checks",
+        ]);
+        await fastForward({ rpcUrl, seconds: cooldownDuration });
+        const balanceBefore = await balanceOf(publicClient, {
+          account: receiver,
+          address: vusd.address,
+        });
+
+        const receipt = await sendTransactionRequest({ request, rpcUrl });
+
+        expect(receipt.status).toBe("success");
+        const balanceAfter = await balanceOf(publicClient, {
+          account: receiver,
+          address: vusd.address,
+        });
+        expect(balanceAfter - balanceBefore).toBe(ticket.assets);
+      },
+    });
+  });
+
   it("rejects a ticket that was already claimed", async function () {
     await withSnapshot({
       rpcUrl,
@@ -318,6 +384,29 @@ describe("variable-yield claim", function () {
         const { exitCode, stderr } = await runCliRaw(
           claimArgs({ requestId: ticket.requestId }),
         );
+        expect(exitCode).toBe(1);
+        expect(JSON.parse(stderr).error).toBe(
+          `No open exit ticket "${ticket.requestId}" on the vault of "${vusd.symbol}": it was never opened, or it was claimed or cancelled`,
+        );
+      },
+    });
+  });
+
+  it("still rejects a claimed ticket with --skip-state-checks", async function () {
+    await withSnapshot({
+      rpcUrl,
+      async run() {
+        const ticket = await openReadyTicket();
+        const request = await runCli<TransactionRequest>(
+          claimArgs({ requestId: ticket.requestId }),
+        );
+        const receipt = await sendTransactionRequest({ request, rpcUrl });
+        expect(receipt.status).toBe("success");
+
+        const { exitCode, stderr } = await runCliRaw([
+          ...claimArgs({ requestId: ticket.requestId }),
+          "--skip-state-checks",
+        ]);
         expect(exitCode).toBe(1);
         expect(JSON.parse(stderr).error).toBe(
           `No open exit ticket "${ticket.requestId}" on the vault of "${vusd.symbol}": it was never opened, or it was claimed or cancelled`,

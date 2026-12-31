@@ -40,9 +40,13 @@ const maxIssuedAtFutureSeconds = 60; // Tolerates clock skew
 export const statementHash = keccak256(toBytes(statement));
 
 export type TermsAcceptanceRequest = {
+  /** The account that signs and accepts the Terms. */
   account: Address;
+  /** Unix seconds, at most 10 minutes in the past or 60 seconds in the future. */
   issuedAt: number;
+  /** A 65-byte EOA signature of the EIP-712 acceptance message. */
   signature: Hex;
+  /** The current Terms version, matching the `/hemi-earn/terms` response. */
   termsVersion: string;
 };
 

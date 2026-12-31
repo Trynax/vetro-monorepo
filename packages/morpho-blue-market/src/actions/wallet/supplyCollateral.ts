@@ -106,7 +106,7 @@ const canSupplyCollateral = function ({
   return { canSupplyCollateral: true };
 };
 
-export const runSupplyCollateralCore = async function ({
+export async function runSupplyCollateralCore({
   emitter,
   params,
   walletClient,
@@ -230,7 +230,7 @@ export const runSupplyCollateralCore = async function ({
   );
 
   return supplyCollateralReceipt.status === "success";
-};
+}
 
 const runSupplyCollateral = (
   walletClient: WalletClient,

@@ -5,14 +5,12 @@ import { formatDate, unixNowTimestamp } from "utils/date";
 
 import type { ExitTicket } from "../../types";
 
-import { getCooldownValues, getNextChangeTime } from "./getCooldownTiming";
+import {
+  cooldownUnitKeys,
+  getCooldownValues,
+  getNextChangeTime,
+} from "./getCooldownTiming";
 import { getTicketStatus } from "./getTicketStatus";
-
-const unitKeys = {
-  days: "pages.earn.exit-tickets.days",
-  hours: "pages.earn.exit-tickets.hours",
-  minutes: "pages.earn.exit-tickets.minutes",
-} as const;
 
 type Props = {
   ticket: ExitTicket;
@@ -31,7 +29,7 @@ export function CooldownCell({ ticket }: Props) {
     claimableAt: ticket.claimableAt,
     now: unixNowTimestamp(),
   });
-  const text = t(unitKeys[unit], { count });
+  const text = t(cooldownUnitKeys[unit], { count });
 
   if (status === "cooldown") {
     return (

@@ -193,27 +193,44 @@ const CampaignCard = ({
   );
 
 export const CampaignsList = function ({ pool }: { pool: TrackedPool }) {
-  const {
-    data: campaigns,
-    dataUpdatedAt,
-    isError,
-  } = usePoolCampaigns({ poolId: pool.id });
+  const { data, dataUpdatedAt, isError } = usePoolCampaigns({
+    poolId: pool.id,
+  });
 
-  if (campaigns) {
+  if (data) {
+    const { campaigns } = data;
+    const unavailableSources: CampaignSource[] = isError
+      ? ["merkl", "stakeDao"]
+      : data.unavailableSources;
+    const unavailableMessage =
+      unavailableSources.length > 0
+        ? `Couldn't load ${unavailableSources
+            .map((source) => campaignSourceLabels[source])
+            .join(" and ")} campaign data.`
+        : null;
     return campaigns.length === 0 ? (
-      <p className="text-sm text-neutral-600">
-        No reward campaigns are running on this pool.
-      </p>
+      unavailableMessage ? (
+        <p className="text-sm text-neutral-600">{unavailableMessage}</p>
+      ) : (
+        <p className="text-sm text-neutral-600">
+          No reward campaigns are running on this pool.
+        </p>
+      )
     ) : (
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {campaigns.map((campaign) => (
-          <CampaignCard
-            campaign={campaign}
-            key={`${campaign.source}-${campaign.id}`}
-            nowSeconds={dataUpdatedAt / 1000}
-            strategyKey={stakeDaoStrategyKey(pool)}
-          />
-        ))}
+      <div className="space-y-3">
+        {unavailableMessage ? (
+          <p className="text-sm text-neutral-600">{unavailableMessage}</p>
+        ) : null}
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {campaigns.map((campaign) => (
+            <CampaignCard
+              campaign={campaign}
+              key={`${campaign.source}-${campaign.id}`}
+              nowSeconds={dataUpdatedAt / 1000}
+              strategyKey={stakeDaoStrategyKey(pool)}
+            />
+          ))}
+        </div>
       </div>
     );
   }

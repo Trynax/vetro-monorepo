@@ -7,10 +7,16 @@ import { runCliRaw } from "./e2e/helpers.ts";
 describe("help", function () {
   it.for([
     ["borrow"],
+    ["borrow", "allowance"],
+    ["borrow", "approve"],
+    ["borrow", "borrow-assets"],
     ["borrow", "market"],
     ["borrow", "markets"],
     ["borrow", "position"],
     ["borrow", "positions"],
+    ["borrow", "repay"],
+    ["borrow", "supply-collateral"],
+    ["borrow", "withdraw-collateral"],
     ["gateways"],
     ["swap"],
     ["swap", "mint"],

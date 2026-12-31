@@ -77,6 +77,12 @@ ISO 3166-1 alpha-2 codes of the sanctioned countries. The Cloudflare rule for `a
 
 URLs of pages hosted by Vetro.
 
+### `DEFAULT_SLIPPAGE`
+
+`number`.
+
+The default slippage tolerance for Swap mint and redeem, as a percent.
+
 ### `stakingVaultAddresses`
 
 `sVusdAddress`, `sVetBtcAddress` and the `stakingVaultAddresses` array.
@@ -100,6 +106,17 @@ isAddressValid(address: Address | undefined): address is Address;
 ```
 
 Narrows to `Address`, rejecting `undefined`, malformed values, failed checksums, and the zero address.
+
+### `redactAddresses`
+
+Replaces EVM addresses and left- or right-zero-padded 32-byte words with
+`[address]`. Other hex data longer than an address is replaced with `[data]`
+after its first four bytes; non-padded 32-byte words are retained as hashes.
+
+### `redactValues`
+
+Copies arrays and plain objects recursively, applying `redactAddresses` to
+strings and object keys. Other objects are left unchanged; cycles are preserved.
 
 ### `updateRpcUrls`
 

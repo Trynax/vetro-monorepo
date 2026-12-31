@@ -6,7 +6,7 @@ import { hemiEarnAgentAbi } from "../../abi/hemiEarnAgentAbi.ts";
 
 // Native fee the Agent needs to send its redeem fulfillment back to Hemi; the caller
 // folds it into requestRedeem's msg.value via quoteRedeem.
-export const quoteRedeemFulfillment = async function (
+export async function quoteRedeemFulfillment(
   client: Client,
   {
     address,
@@ -32,4 +32,4 @@ export const quoteRedeemFulfillment = async function (
     args: [remoteAsset],
     functionName: "quoteRedeemFulfillment",
   });
-};
+}

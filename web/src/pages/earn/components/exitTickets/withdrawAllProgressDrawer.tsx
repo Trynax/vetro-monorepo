@@ -11,11 +11,13 @@ import {
   stepStatus,
   VerticalStepper,
 } from "components/base/verticalStepper";
+import { withFailureDescription } from "components/swapForm/swapProgressDrawer";
 import { useEthereumClient } from "hooks/useEthereumClient";
 import {
   useVaultPeggedToken,
   vaultPeggedTokenQueryOptions,
 } from "hooks/useVaultPeggedToken";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import Skeleton from "react-loading-skeleton";
 import type { TokenWithGateway } from "types";
@@ -31,6 +33,8 @@ type Vault = {
 };
 
 type Props = {
+  failureDescription?: string;
+  notice?: ReactNode;
   onRetry?: VoidFunction;
   statuses: Record<Address, VaultStatus>;
   vaults: Vault[];
@@ -153,9 +157,10 @@ const StepperSkeleton = ({ count }: { count: number }) => (
 // Resolves every vault's pegged token together (the stepper needs all symbols at
 // once) and shows a skeleton until they load, then renders the actual stepper.
 function VaultStepper({
+  failureDescription,
   statuses,
   vaults,
-}: Pick<Props, "statuses" | "vaults">) {
+}: Pick<Props, "failureDescription" | "statuses" | "vaults">) {
   const client = useEthereumClient();
   const { t } = useTranslation();
 
@@ -182,10 +187,16 @@ function VaultStepper({
     }),
   }));
 
-  return <VerticalStepper steps={steps} />;
+  return (
+    <VerticalStepper
+      steps={withFailureDescription(steps, failureDescription)}
+    />
+  );
 }
 
 export function WithdrawAllProgressDrawer({
+  failureDescription,
+  notice,
   onRetry,
   statuses,
   vaults,
@@ -194,25 +205,32 @@ export function WithdrawAllProgressDrawer({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="divide-y divide-gray-200 border-y border-gray-200">
-        {vaults.map((vault) => (
-          <VaultRow
-            amount={vault.amount}
-            key={vault.stakingVaultAddress}
-            stakingVaultAddress={vault.stakingVaultAddress}
-            status={statuses[vault.stakingVaultAddress]}
-          />
-        ))}
-      </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div className="divide-y divide-gray-200 border-y border-gray-200">
+          {vaults.map((vault) => (
+            <VaultRow
+              amount={vault.amount}
+              key={vault.stakingVaultAddress}
+              stakingVaultAddress={vault.stakingVaultAddress}
+              status={statuses[vault.stakingVaultAddress]}
+            />
+          ))}
+        </div>
 
-      <div className="flex-1" />
+        <div className="flex-1" />
 
-      <div className="flex flex-col gap-2 px-6 pb-6">
-        <p className="text-caption text-gray-500">
-          {t("pages.earn.exit-tickets.withdraw-all-progress.progress-label")}
-        </p>
-        <div className="border-t border-gray-200">
-          <VaultStepper statuses={statuses} vaults={vaults} />
+        <div className="flex flex-col gap-2 px-6 pb-6">
+          <p className="text-caption text-gray-500">
+            {t("pages.earn.exit-tickets.withdraw-all-progress.progress-label")}
+          </p>
+          <div className="border-t border-gray-200">
+            <VaultStepper
+              failureDescription={failureDescription}
+              statuses={statuses}
+              vaults={vaults}
+            />
+          </div>
+          {notice}
         </div>
       </div>
 

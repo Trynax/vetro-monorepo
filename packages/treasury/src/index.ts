@@ -7,6 +7,7 @@ import {
   getTokenConfig,
   getWhitelistedTokens,
   getWithdrawable,
+  isSanctioned,
 } from "./actions/public/index.ts";
 
 // Export ABI
@@ -26,4 +27,6 @@ export const treasuryPublicActions = () => (client: Client) => ({
     getWhitelistedTokens(client, params),
   getWithdrawable: (params: Parameters<typeof getWithdrawable>[1]) =>
     getWithdrawable(client, params),
+  isSanctioned: (params: Parameters<typeof isSanctioned>[1]) =>
+    isSanctioned(client, params),
 });

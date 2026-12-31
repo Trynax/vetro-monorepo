@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 
 type WalletDrawerContextValue = {
   close: VoidFunction;
+  selectFlow: (flowId: string) => void;
 };
 
 export const WalletDrawerContext =

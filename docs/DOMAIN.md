@@ -160,6 +160,10 @@ Key terms: **health factor** (above 1.0 safe; at/below 1.0 liquidatable), **LTV*
 
 The circulating supply of the pegged token. The breakdown shows the whitelisted tokens that back it: the treasury `withdrawable` of each token (idle funds plus funds in strategies), in USD.
 
+##### Balance sheet
+
+The same card as in Accounting. The Balance sheet section under Accounting describes it. It shares a row with the TVL card.
+
 ##### Historic TVL
 
 The TVL breakdown over time, with one point per UTC day.
@@ -179,6 +183,10 @@ The value of one share token in the pegged token, over time.
 ##### APY history
 
 The APY of the staking vault, over time.
+
+##### Yield allocation
+
+The same card as in Accounting. The Yield allocation section under Accounting describes it.
 
 #### Accounting
 
@@ -201,6 +209,19 @@ Divides the projected net revenue into two parts:
 
 - **Projected lazy yield**: (reserves − staked) × blended APY.
 - **Projected staking spread**: net revenue − lazy yield, which is staked × (blended APY − staker APR). It is usually negative.
+
+##### Protocol revenue
+
+The revenue that a gateway earned in the past. It is historical, not a projection.
+
+- **Strategy profit**: the treasury share (`balanceOf(treasury) ÷ totalSupply`) of the profit that strategies report to their yield vault after the performance fee, plus that fee, which goes to the protocol.
+- **Strategy losses**: the treasury share of the losses that strategies report.
+- **Strategy yield**: strategy profit − strategy losses.
+- **Fee revenue**: the gateway mint and redeem fees.
+
+Protocol revenue = strategy yield + fee revenue. Amounts are in the pegged token at par (1 USDC = 1 VUSD).
+
+The card shows the protocol revenue of each week as stacked bars: the strategy yield and the fee revenue. In a week where the losses are larger than the profit, the strategy yield is below zero. Weeks start on Monday 00:00 UTC, and the last bar is the current, partial week. The period is 3 months, 6 months or 1 year. The all-time total does not change with the period. The card converts all amounts to USD at today's price of the pegged token.
 
 ##### Balance sheet
 

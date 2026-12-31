@@ -2,6 +2,7 @@ import { gatewayAddresses } from "@vetro-protocol/gateway";
 import {
   type Address,
   decodeFunctionData,
+  encodeFunctionData,
   isAddress,
   isAddressEqual,
   isHex,
@@ -109,6 +110,35 @@ describe("swap send-to-queue", function () {
       expect(exitCode).toBe(1);
       expect(JSON.parse(stderr).error).toBe(
         `The redeem queue is disabled: redeem "${vusd.symbol}" in one step instead`,
+      );
+    } finally {
+      await restore();
+    }
+  });
+
+  it("prints the calldata while the queue is disabled with --skip-state-checks", async function () {
+    const restore = await setRedeemQueueEnabled({
+      enabled: false,
+      gateway,
+      rpcUrl,
+    });
+
+    try {
+      const { exitCode, stderr } = await runCliRaw(sendToQueueOnFork());
+      expect(exitCode).toBe(1);
+      expect(JSON.parse(stderr).error).toBe(
+        `The redeem queue is disabled: redeem "${vusd.symbol}" in one step instead`,
+      );
+
+      const request = await runCli<TransactionRequest>(
+        sendToQueueOnFork(["--skip-state-checks"]),
+      );
+      expect(request.data).toBe(
+        encodeFunctionData({
+          abi: requestRedeemAbi,
+          args: [parseUnits(swapAmount, vusd.decimals)],
+          functionName: "requestRedeem",
+        }),
       );
     } finally {
       await restore();

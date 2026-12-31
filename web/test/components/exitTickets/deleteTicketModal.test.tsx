@@ -1,36 +1,46 @@
-import { useCancelWithdraw } from "hooks/useCancelWithdraw";
-import { act, type ReactNode } from "react";
+import type { FlowSnapshot } from "@vetro-protocol/tx-flow";
+import type { FlowEntry } from "flows/meta";
+import type { ReactNode } from "react";
 import type { TokenWithGateway } from "types";
 import { zeroAddress, zeroHash } from "viem";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
 
 import { DeleteTicketModal } from "../../../src/pages/earn/components/exitTickets/deleteTicketModal";
 import type { ExitTicket } from "../../../src/pages/earn/types";
 
 const mocked = vi.hoisted(() => ({
-  mutate: vi.fn(),
-  onCompleted: vi.fn(),
-  onFailed: vi.fn(),
-  onPending: vi.fn(),
-  onTransactionHash: vi.fn(),
+  retry: vi.fn(),
+  runFlow: vi.fn(),
+  snapshot: undefined as Partial<FlowSnapshot> | undefined,
 }));
 
 vi.mock("components/requireWalletConnected", () => ({
   RequireWalletConnected: ({ children }: { children: ReactNode }) => children,
 }));
 
-vi.mock("hooks/useActivityTracking", () => ({
-  useActivityTracking: vi.fn(() => ({
-    onCompleted: mocked.onCompleted,
-    onFailed: mocked.onFailed,
-    onPending: mocked.onPending,
-    onTransactionHash: mocked.onTransactionHash,
-  })),
+vi.mock("components/flows/useFlowNotices", () => ({
+  useFlowNotices: () => ({}),
 }));
 
-vi.mock("hooks/useCancelWithdraw", () => ({
-  useCancelWithdraw: vi.fn(() => ({ mutate: mocked.mutate })),
+vi.mock("hooks/useEthereumClient", () => ({
+  useEthereumClient: () => ({}),
+}));
+
+vi.mock("hooks/useEthereumWalletClient", () => ({
+  useEthereumWalletClient: () => ({ data: {} }),
+}));
+
+vi.mock("hooks/useFlowCommand", () => ({
+  useFlowCommand: () => ({ mutate: mocked.retry }),
+}));
+
+vi.mock("hooks/useStartFlow", () => ({
+  useStartFlow: () => ({ mutate: mocked.runFlow }),
+}));
+
+vi.mock("stores/flowStore", () => ({
+  useFlowSnapshot: () => mocked.snapshot,
 }));
 
 const stakingVaultAddress = "0x1111111111111111111111111111111111111111";
@@ -57,116 +67,117 @@ const token = {
   symbol: "TEST",
 } satisfies TokenWithGateway;
 
-type Status = Parameters<
-  Parameters<typeof useCancelWithdraw>[0]["onStatusChange"]
->[0];
-
 function setGeoRestricted(restricted: boolean) {
   document.cookie = `geo-restricted=${restricted ? "1" : "0"}; path=/`;
 }
 
-async function emitStatus(status: Status) {
-  const { onStatusChange } = vi.mocked(useCancelWithdraw).mock.lastCall![0];
-  await act(async function () {
-    onStatusChange(status);
-  });
-}
-
-async function renderModal({ onSuccess }: { onSuccess?: VoidFunction } = {}) {
+async function renderModal(flowId?: string) {
   const onClose = vi.fn();
   const screen = await render(
     <DeleteTicketModal
+      flowId={flowId}
       onClose={onClose}
-      onSuccess={onSuccess}
       peggedToken={token}
       ticket={ticket}
     />,
   );
   return {
     cancelButton: screen.getByRole("button", { exact: true, name: "Cancel" }),
-    deleteButton: screen.getByRole("button", { exact: true, name: "Delete" }),
     onClose,
     screen,
   };
 }
 
 describe("DeleteTicketModal", function () {
+  beforeEach(function () {
+    mocked.snapshot = undefined;
+    vi.clearAllMocks();
+  });
+
   afterEach(function () {
     setGeoRestricted(false);
   });
 
-  it("sends one cancel and disables both buttons while the cancel is in progress", async function () {
-    const { cancelButton, deleteButton, screen } = await renderModal();
+  it("starts the delete flow with the vault and the request id of the ticket", async function () {
+    const { screen } = await renderModal();
 
-    await deleteButton.click();
+    await screen.getByRole("button", { exact: true, name: "Delete" }).click();
 
-    const deletingButton = screen.getByRole("button", { name: "Deleting..." });
-    await expect.element(deletingButton).toBeDisabled();
+    expect(mocked.runFlow).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        input: { address: stakingVaultAddress, requestId: 7n },
+        meta: expect.objectContaining({
+          peggedToken: token,
+          ticket,
+          type: "earn.cancel-withdraw",
+        }),
+      }),
+    );
+  });
+
+  it("supersedes a paused claim of the ticket only", async function () {
+    const claimOf = (requestIds: bigint[]) =>
+      ({
+        flow: {
+          getSnapshot: () => ({
+            input: {
+              withdrawals: [{ address: stakingVaultAddress, requestIds }],
+            },
+          }),
+        },
+        meta: { type: "earn.claim-all" },
+      }) as unknown as FlowEntry;
+    const { screen } = await renderModal();
+
+    await screen.getByRole("button", { exact: true, name: "Delete" }).click();
+
+    const { supersedes } = mocked.runFlow.mock.calls[0]![0];
+    expect([supersedes(claimOf([7n])), supersedes(claimOf([8n]))]).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it("disables both buttons while the delete runs", async function () {
+    mocked.snapshot = { status: "running" };
+    const { cancelButton, screen } = await renderModal("flow");
+
+    await expect
+      .element(screen.getByRole("button", { name: "Deleting..." }))
+      .toBeDisabled();
     await expect.element(cancelButton).toBeDisabled();
-    expect(mocked.mutate).toHaveBeenCalledOnce();
   });
 
-  it("passes the ticket's assets, request id and vault to the cancel", async function () {
-    await renderModal();
+  it("shows Retry when the delete is paused and retries the flow on click", async function () {
+    mocked.snapshot = { status: "paused" };
+    const { screen } = await renderModal("flow");
 
-    expect(vi.mocked(useCancelWithdraw).mock.lastCall![0]).toMatchObject({
-      assets: 1230000n,
-      requestId: 7n,
-      stakingVaultAddress,
-    });
+    await expect
+      .element(
+        screen.getByText(
+          "The exit ticket was not deleted. Your funds are still in cooldown.",
+        ),
+      )
+      .toBeVisible();
+    await screen.getByRole("button", { exact: true, name: "Retry" }).click();
+
+    expect(mocked.retry).toHaveBeenCalledExactlyOnceWith("flow");
+    expect(mocked.runFlow).not.toHaveBeenCalled();
   });
 
-  it("enables both buttons again and does not close when the cancel fails", async function () {
-    const onSuccess = vi.fn();
-    const { cancelButton, deleteButton, onClose } = await renderModal({
-      onSuccess,
-    });
+  it("closes when the delete succeeds", async function () {
+    mocked.snapshot = { status: "succeeded" };
+    const { onClose } = await renderModal("flow");
 
-    await deleteButton.click();
-    await emitStatus("failed");
-
-    await expect.element(deleteButton).toBeEnabled();
-    await expect.element(cancelButton).toBeEnabled();
-    expect(mocked.onFailed).toHaveBeenCalledOnce();
-    expect(onClose).not.toHaveBeenCalled();
-    expect(onSuccess).not.toHaveBeenCalled();
-  });
-
-  it("closes and calls onSuccess when the cancel completes", async function () {
-    const onSuccess = vi.fn();
-    const { deleteButton, onClose } = await renderModal({ onSuccess });
-
-    await deleteButton.click();
-    await emitStatus("completed");
-
-    expect(mocked.onCompleted).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledOnce();
-    expect(onSuccess).toHaveBeenCalledOnce();
-  });
-
-  it("closes when the cancel completes without an onSuccess callback", async function () {
-    const { deleteButton, onClose } = await renderModal();
-
-    await deleteButton.click();
-    await emitStatus("completed");
-
-    expect(mocked.onCompleted).toHaveBeenCalledOnce();
-    expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it("tracks the activity as pending when the user signs the cancel", async function () {
-    const { deleteButton } = await renderModal();
-
-    await deleteButton.click();
-    await emitStatus("cancelling");
-
-    expect(mocked.onPending).toHaveBeenCalledOnce();
   });
 
   it("disables Delete when the user is geo-restricted", async function () {
     setGeoRestricted(true);
-    const { deleteButton } = await renderModal();
+    const { screen } = await renderModal();
 
-    await expect.element(deleteButton).toBeDisabled();
+    await expect
+      .element(screen.getByRole("button", { exact: true, name: "Delete" }))
+      .toBeDisabled();
   });
 });

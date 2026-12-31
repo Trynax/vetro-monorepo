@@ -10,13 +10,15 @@ import {
   type Address,
   type Hex,
   decodeFunctionData,
+  encodeFunctionData,
   isAddressEqual,
   numberToHex,
   parseEventLogs,
   parseUnits,
+  zeroAddress,
 } from "viem";
 import { generatePrivateKey, privateKeyToAddress } from "viem/accounts";
-import { getChainId, revert, snapshot } from "viem/actions";
+import { getBlock, getChainId, revert, snapshot } from "viem/actions";
 import { balanceOf, symbol } from "viem-erc20/actions";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 
@@ -72,6 +74,16 @@ describe("variable-yield claim-all", function () {
       "--receiver",
       receiver,
     ]);
+
+  const encodeBatch = (requestIds: bigint[]) =>
+    encodeFunctionData({
+      abi: stakingVaultAbi,
+      args: [requestIds, receiver],
+      functionName: "claimWithdrawBatch",
+    });
+
+  const requestIdArgs = (requestIds: bigint[]) =>
+    requestIds.flatMap((requestId) => ["--request-id", requestId.toString()]);
 
   const decodeRequest = function (request: TransactionRequest) {
     const { args, functionName } = decodeFunctionData({
@@ -307,6 +319,130 @@ describe("variable-yield claim-all", function () {
     });
   });
 
+  it("prints the calldata for tickets in cooldown with --request-id and --skip-state-checks", async function () {
+    await withSnapshot({
+      rpcUrl,
+      async run() {
+        const ticket = await requestWithdraw({
+          assets: parseUnits("10", vusd.decimals),
+          rpcUrl,
+          vault: sVusdAddress,
+        });
+
+        const { exitCode, stderr } = await runCliRaw(claimAllArgs());
+        expect(exitCode).toBe(1);
+        expect(JSON.parse(stderr).error).toBe(
+          `No ready exit ticket for "${TEST_ADDRESS}" on the vault of "${vusd.symbol}"`,
+        );
+
+        const request = await runCli<TransactionRequest>([
+          ...claimAllArgs(),
+          ...requestIdArgs([ticket.requestId]),
+          "--skip-state-checks",
+        ]);
+        expect(request.data).toBe(encodeBatch([ticket.requestId]));
+      },
+    });
+  });
+
+  it("encodes only the given ready tickets, in ascending order", async function () {
+    await withSnapshot({
+      rpcUrl,
+      async run() {
+        const { ready } = await openTickets();
+        const requestIds = ready.map(({ requestId }) => requestId);
+
+        const request = await runCli<TransactionRequest>([
+          ...claimAllArgs(),
+          ...requestIdArgs([requestIds[1], requestIds[0]]),
+        ]);
+        expect(request.data).toBe(encodeBatch(requestIds));
+
+        const single = await runCli<TransactionRequest>([
+          ...claimAllArgs(),
+          ...requestIdArgs([requestIds[1]]),
+        ]);
+        expect(single.data).toBe(encodeBatch([requestIds[1]]));
+      },
+    });
+  });
+
+  it("rejects a given ticket that is still in cooldown", async function () {
+    await withSnapshot({
+      rpcUrl,
+      async run() {
+        const { cooldown, ready } = await openTickets();
+        const { timestamp } = await getBlock(publicClient);
+
+        const { exitCode, stderr } = await runCliRaw([
+          ...claimAllArgs(),
+          ...requestIdArgs([ready[0].requestId, cooldown.requestId]),
+        ]);
+        expect(exitCode).toBe(1);
+        expect(JSON.parse(stderr).error).toBe(
+          `Exit ticket "${cooldown.requestId}" is still in cooldown: it is ready at ${cooldown.claimableAt}, and the latest block is at ${timestamp}`,
+        );
+      },
+    });
+  });
+
+  it("rejects a given ticket of another account, with or without --skip-state-checks", async function () {
+    await withSnapshot({
+      rpcUrl,
+      async run() {
+        const { ready } = await openTickets();
+        const [{ requestId }] = ready;
+
+        for (const extra of [[], ["--skip-state-checks"]]) {
+          const { exitCode, stderr } = await runCliRaw([
+            ...claimAllArgs({ account: untouchedAccount }),
+            ...requestIdArgs([requestId]),
+            ...extra,
+          ]);
+          expect(exitCode).toBe(1);
+          expect(JSON.parse(stderr).error).toBe(
+            `Exit ticket "${requestId}" belongs to "${TEST_ADDRESS}", not to "${untouchedAccount}"`,
+          );
+        }
+      },
+    });
+  });
+
+  it("rejects a given ticket that is not open, with or without --skip-state-checks", async function () {
+    const requestId = 2n ** 64n;
+    for (const extra of [[], ["--skip-state-checks"]]) {
+      const { exitCode, stderr } = await runCliRaw([
+        ...claimAllArgs(),
+        ...requestIdArgs([requestId]),
+        ...extra,
+      ]);
+      expect(exitCode).toBe(1);
+      expect(JSON.parse(stderr).error).toBe(
+        `No open exit ticket "${requestId}" on the vault of "${vusd.symbol}": it was never opened, or it was claimed or cancelled`,
+      );
+    }
+  });
+
+  it("requires --request-id with --skip-state-checks", async function () {
+    const { exitCode, stderr } = await runCliRaw([
+      ...claimAllArgs(),
+      "--skip-state-checks",
+    ]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(
+      "option '--request-id <id>' is required with '--skip-state-checks'",
+    );
+  });
+
+  it("rejects a repeated --request-id as a usage error", async function () {
+    const { exitCode, stderr } = await runCliRaw([
+      ...claimAllArgs(),
+      ...requestIdArgs([1n, 1n]),
+    ]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('Duplicate request id: "1"');
+  });
+
   it("rejects an account with no exit ticket", async function () {
     const { exitCode, stderr } = await runCliRaw(
       claimAllArgs({ account: untouchedAccount }),
@@ -333,6 +469,18 @@ describe("variable-yield claim-all", function () {
     );
     expect(exitCode).toBe(1);
     expect(stderr).toContain('Invalid address: "notanaddress"');
+  });
+
+  it("rejects the zero address as --account, also with --skip-state-checks", async function () {
+    const { exitCode, stderr } = await runCliRaw([
+      ...claimAllArgs({ account: zeroAddress }),
+      ...requestIdArgs([1n]),
+      "--skip-state-checks",
+    ]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(
+      `Account cannot be the zero address: "${zeroAddress}"`,
+    );
   });
 
   it("rejects an invalid --receiver", async function () {

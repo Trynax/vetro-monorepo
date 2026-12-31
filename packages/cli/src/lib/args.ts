@@ -18,6 +18,22 @@ export function parseAddress(value: string) {
   }
 }
 
+function parseNonZeroAddress(value: string, label: string) {
+  const address = parseAddress(value);
+  if (isAddressEqual(address, zeroAddress)) {
+    throw new InvalidArgumentError(
+      `${label} cannot be the zero address: "${value}"`,
+    );
+  }
+  return address;
+}
+
+export const parseAccount = (value: string) =>
+  parseNonZeroAddress(value, "Account");
+
+export const parseOnBehalf = (value: string) =>
+  parseNonZeroAddress(value, "On-behalf address");
+
 export function parseNonNegativeAmount(value: string) {
   if (!/^\d+(\.\d+)?$/.test(value)) {
     throw new InvalidArgumentError(`Invalid amount: "${value}"`);
@@ -76,21 +92,22 @@ export function parseMarket(value: string) {
 
 export type MarketSelector = ReturnType<typeof parseMarket>;
 
-export function parseReceiver(value: string) {
-  const address = parseAddress(value);
-  if (isAddressEqual(address, zeroAddress)) {
-    throw new InvalidArgumentError(
-      `Receiver cannot be the zero address: "${value}"`,
-    );
-  }
-  return address;
-}
+export const parseReceiver = (value: string) =>
+  parseNonZeroAddress(value, "Receiver");
 
 export function parseRequestId(value: string) {
   if (!/^\d+$/.test(value)) {
     throw new InvalidArgumentError(`Invalid request id: "${value}"`);
   }
   return BigInt(value);
+}
+
+export function parseRequestIds(value: string, previous: bigint[] = []) {
+  const requestId = parseRequestId(value);
+  if (previous.includes(requestId)) {
+    throw new InvalidArgumentError(`Duplicate request id: "${value}"`);
+  }
+  return [...previous, requestId];
 }
 
 export function parseRpcUrl(value: string) {

@@ -128,23 +128,20 @@ describe("hemi-earn/replay/replayCostBasis", function () {
     });
   });
 
-  it("adds shares but no cost basis for a deposit with no staked amount", function () {
+  it("marks cost basis unknown for a deposit with no staked amount", function () {
     const positions = replayCostBasis([
       deposit({ share: shareA, shares: "50", staked: null }),
     ]);
-    expect(positions.get(shareA)).toEqual({ costBasis: 0n, shares: 50n });
+    expect(positions.get(shareA)).toEqual({ costBasis: null, shares: 50n });
   });
 
-  it("reduces against the full balance when a deposit has no staked amount", function () {
+  it("keeps cost basis unknown after a partial redeem of an unpriced deposit", function () {
     const positions = replayCostBasis([
       deposit({ share: shareA, shares: "100", staked: "100" }),
       deposit({ share: shareA, shares: "50", staked: null }),
       redeem({ share: shareA, shares: "60" }),
     ]);
-    expect(positions.get(shareA)).toEqual({
-      costBasis: (100n * WAD * 90n) / 150n,
-      shares: 90n,
-    });
+    expect(positions.get(shareA)).toEqual({ costBasis: null, shares: 90n });
   });
 
   it("prices a transfer in at its rate", function () {
@@ -161,11 +158,19 @@ describe("hemi-earn/replay/replayCostBasis", function () {
     });
   });
 
-  it("adds no cost basis for a transfer in with no rate", function () {
+  it("marks cost basis unknown for a transfer in with no rate", function () {
     const positions = replayCostBasis([
       transferIn({ rate: null, share: shareA, value: "10" }),
     ]);
-    expect(positions.get(shareA)).toEqual({ costBasis: 0n, shares: 10n });
+    expect(positions.get(shareA)).toEqual({ costBasis: null, shares: 10n });
+  });
+
+  it("keeps cost basis unknown after an unpriced acquisition and a priced acquisition", function () {
+    const positions = replayCostBasis([
+      deposit({ share: shareA, shares: "10", staked: null }),
+      deposit({ share: shareA, shares: "20", staked: "40" }),
+    ]);
+    expect(positions.get(shareA)).toEqual({ costBasis: null, shares: 30n });
   });
 
   it("reduces the cost basis proportionally on a transfer out", function () {

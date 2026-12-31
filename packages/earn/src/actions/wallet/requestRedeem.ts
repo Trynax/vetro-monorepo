@@ -1,171 +1,89 @@
 import { isAddressValid } from "@vetro-protocol/core";
-import { EventEmitter } from "events";
-import { toPromiseEvent } from "to-promise-event";
 import {
   type Address,
-  type TransactionReceipt,
-  type WalletClient,
+  type Client,
   encodeFunctionData,
   isAddress,
   isAddressEqual,
   zeroAddress,
 } from "viem";
-import { waitForTransactionReceipt, writeContract } from "viem/actions";
+import { writeContract } from "viem/actions";
 
 import { stakingVaultAbi } from "../../abi/stakingVaultAbi.ts";
-import type { RequestRedeemEvents } from "../../types.ts";
+import { getCooldownEnabled } from "../public/getCooldownEnabled.ts";
 
 export type RequestRedeemParams = {
+  address: Address;
   owner: Address;
   shares: bigint;
-  vaultAddress: Address;
 };
 
-const canRequestRedeem = function ({
-  client,
+export function validateRequestRedeem({
+  address,
   owner,
   shares,
-  vaultAddress,
-}: {
-  client: WalletClient;
-  owner: Address;
-  shares: bigint;
-  vaultAddress: Address;
-}): {
-  canRequestRedeem: boolean;
-  reason?: string;
-} {
-  if (!client) {
-    return {
-      canRequestRedeem: false,
-      reason: "Client is not defined",
-    };
+}: RequestRedeemParams) {
+  if (!isAddressValid(address)) {
+    return "Invalid StakingVault address";
   }
-  if (!client.chain) {
-    return {
-      canRequestRedeem: false,
-      reason: "Chain is not defined on wallet client",
-    };
-  }
-  if (!client.account) {
-    return {
-      canRequestRedeem: false,
-      reason: "Client must have an account",
-    };
-  }
-  if (!isAddressValid(vaultAddress)) {
-    return {
-      canRequestRedeem: false,
-      reason: "Invalid StakingVault address",
-    };
-  }
-
   if (!owner || !isAddress(owner)) {
-    return {
-      canRequestRedeem: false,
-      reason: "Invalid owner address",
-    };
+    return "Invalid owner address";
   }
   if (isAddressEqual(owner, zeroAddress)) {
-    return {
-      canRequestRedeem: false,
-      reason: "Owner address cannot be zero address",
-    };
+    return "Owner address cannot be zero address";
   }
-
   if (typeof shares !== "bigint") {
-    return {
-      canRequestRedeem: false,
-      reason: "Shares must be a bigint",
-    };
+    return "Shares must be a bigint";
   }
   if (shares <= 0n) {
-    return {
-      canRequestRedeem: false,
-      reason: "Shares must be greater than 0",
-    };
+    return "Shares must be greater than 0";
   }
+  return undefined;
+}
 
-  return { canRequestRedeem: true };
-};
+export async function checkRequestRedeem(
+  client: Client,
+  params: RequestRedeemParams,
+) {
+  const reason = validateRequestRedeem(params);
+  if (reason) {
+    return reason;
+  }
+  const cooldownEnabled = await getCooldownEnabled(client, {
+    address: params.address,
+  });
+  return cooldownEnabled ? undefined : "Cooldown is not enabled";
+}
 
-const runRequestRedeem = (
-  walletClient: WalletClient,
-  { owner, shares, vaultAddress }: RequestRedeemParams,
-) =>
-  async function (emitter: EventEmitter<RequestRedeemEvents>) {
-    try {
-      const { canRequestRedeem: canRequestRedeemFlag, reason } =
-        canRequestRedeem({
-          client: walletClient,
-          owner,
-          shares,
-          vaultAddress,
-        });
-
-      if (!canRequestRedeemFlag) {
-        emitter.emit("request-redeem-failed-validation", reason!);
-        return;
-      }
-
-      emitter.emit("pre-request-redeem");
-
-      const requestRedeemHash = await writeContract(walletClient, {
-        abi: stakingVaultAbi,
-        account: walletClient.account!,
-        address: vaultAddress,
-        args: [shares, owner],
-        chain: walletClient.chain,
-        functionName: "requestRedeem",
-      }).catch(function (error: Error) {
-        emitter.emit("user-signing-request-redeem-error", error);
-      });
-
-      if (!requestRedeemHash) {
-        return;
-      }
-
-      emitter.emit("user-signed-request-redeem", requestRedeemHash);
-
-      const requestRedeemReceipt = await waitForTransactionReceipt(
-        walletClient,
-        {
-          hash: requestRedeemHash,
-        },
-      ).catch(function (error: Error) {
-        emitter.emit("request-redeem-failed", error);
-      });
-
-      if (!requestRedeemReceipt) {
-        return;
-      }
-
-      const requestRedeemEventMap: Record<
-        TransactionReceipt["status"],
-        keyof RequestRedeemEvents
-      > = {
-        reverted: "request-redeem-transaction-reverted",
-        success: "request-redeem-transaction-succeeded",
-      };
-
-      emitter.emit(
-        requestRedeemEventMap[requestRedeemReceipt.status],
-        requestRedeemReceipt,
-      );
-    } catch (error) {
-      emitter.emit("unexpected-error", error as Error);
-    } finally {
-      emitter.emit("request-redeem-settled");
-    }
-  };
-
-export const requestRedeem = (...args: Parameters<typeof runRequestRedeem>) =>
-  toPromiseEvent<RequestRedeemEvents>(runRequestRedeem(...args));
+export async function requestRedeem(
+  client: Client,
+  params: RequestRedeemParams,
+) {
+  if (!client.account) {
+    throw new Error("Client must have an account");
+  }
+  if (!client.chain) {
+    throw new Error("Chain is not defined on wallet client");
+  }
+  const reason = validateRequestRedeem(params);
+  if (reason) {
+    throw new Error(reason);
+  }
+  const { address, owner, shares } = params;
+  return writeContract(client, {
+    abi: stakingVaultAbi,
+    account: client.account,
+    address,
+    args: [shares, owner],
+    chain: client.chain,
+    functionName: "requestRedeem",
+  });
+}
 
 export const encodeRequestRedeem = ({
   owner,
   shares,
-}: Omit<RequestRedeemParams, "vaultAddress">) =>
+}: Omit<RequestRedeemParams, "address">) =>
   encodeFunctionData({
     abi: stakingVaultAbi,
     args: [shares, owner],

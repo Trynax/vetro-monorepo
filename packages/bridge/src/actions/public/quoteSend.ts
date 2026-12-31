@@ -34,16 +34,16 @@ export async function quoteSend(client: Client, parameters: QuoteSendParams) {
     throw new Error("Amount must be greater than 0");
   }
 
-  if (minAmount !== undefined) {
-    if (typeof minAmount !== "bigint") {
-      throw new Error("Min amount must be a bigint");
-    }
-    if (minAmount <= 0n) {
-      throw new Error("Min amount must be greater than 0");
-    }
-    if (minAmount > amount) {
-      throw new Error("Min amount must be less than or equal to amount");
-    }
+  if (typeof minAmount !== "bigint") {
+    throw new Error("Min amount must be a bigint");
+  }
+
+  if (minAmount <= 0n) {
+    throw new Error("Min amount must be greater than 0");
+  }
+
+  if (minAmount > amount) {
+    throw new Error("Min amount must be less than or equal to amount");
   }
 
   const sendParam = buildSendParam({

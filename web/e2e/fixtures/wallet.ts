@@ -10,7 +10,7 @@ import {
   http,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { revert, snapshot } from "viem/actions";
+import { revert, setAutomine, snapshot } from "viem/actions";
 import { mainnet } from "viem/chains";
 
 import { ANVIL_URL } from "../anvil";
@@ -140,6 +140,7 @@ export const test = base.extend<WalletFixtures>({
     });
     const snapshotId = await snapshot(testClient);
     await use(page);
+    await setAutomine(testClient, true);
     await revert(testClient, { id: snapshotId });
   },
   // Playwright requires the first fixture arg to be a destructuring pattern even

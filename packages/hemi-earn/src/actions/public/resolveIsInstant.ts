@@ -5,7 +5,7 @@ import {
 import type { Address, Client } from "viem";
 
 // Mirrors Agent.handleRedeemRequest exactly; any drift makes the Agent cancel and the user eats gas.
-export const resolveIsInstant = async function (
+export async function resolveIsInstant(
   client: Client,
   {
     address,
@@ -21,4 +21,4 @@ export const resolveIsInstant = async function (
   ]);
 
   return !cooldownEnabled || whitelisted;
-};
+}

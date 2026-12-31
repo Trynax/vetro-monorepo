@@ -13,6 +13,8 @@ import { FilterMenu } from "../base/filterMenu";
 import profileIcon from "../icons/profile.svg";
 import tableCellsIcon from "../icons/tableCells.svg";
 
+import { useFlowActivities } from "./useFlowActivities";
+
 const PowerIcon = () => (
   <svg
     aria-hidden="true"
@@ -60,21 +62,31 @@ export function WalletDrawerContent() {
   const [selectedFilters, setSelectedFilters] = useState(allFilters);
 
   const activities = useActivities(address);
+  const flowActivities = useFlowActivities();
   const explorerBaseUrl = mainnet.blockExplorers!.default.url;
 
   const filteredActivities = activities.filter(
     (a) =>
       selectedFilters.includes(a.page) &&
-      (a.status === "pending" || selectedFilters.includes(a.status)),
+      (a.status === "pending" || selectedFilters.includes(a.status)) &&
+      !flowActivities.hashes.has(a.txHash),
   );
 
-  const itemsWithHref = filteredActivities.map((a) => ({
-    ...a,
-    href:
-      a.page === "bridge"
-        ? `https://layerzeroscan.com/tx/${a.txHash}`
-        : `${explorerBaseUrl}/tx/${a.txHash}`,
-  }));
+  const items = [
+    ...flowActivities.rows.filter((row) => selectedFilters.includes(row.page)),
+    ...filteredActivities.map((a) => ({
+      badge: a.status,
+      date: a.date,
+      href:
+        a.page === "bridge"
+          ? `https://layerzeroscan.com/tx/${a.txHash}`
+          : `${explorerBaseUrl}/tx/${a.txHash}`,
+      id: a.txHash,
+      page: a.page,
+      text: a.text,
+      title: a.title,
+    })),
+  ];
 
   const balanceParts = usd !== undefined ? splitDecimalParts(usd) : undefined;
 
@@ -142,8 +154,10 @@ export function WalletDrawerContent() {
         </div>
         <div className="relative min-h-0 flex-1 overflow-hidden">
           <ActivityList
-            hasTransactions={activities.length > 0}
-            items={itemsWithHref}
+            hasTransactions={
+              activities.length > 0 || flowActivities.rows.length > 0
+            }
+            items={items}
             onResetFilters={() => setSelectedFilters(allFilters)}
           />
         </div>

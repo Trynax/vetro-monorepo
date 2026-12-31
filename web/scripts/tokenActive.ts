@@ -24,7 +24,7 @@ import { defaultAdmin } from "viem-oz-access-control/actions";
 
 import { confirmTransaction, ensureRole } from "./utils.ts";
 
-const treasuryWriteAbi = [
+export const treasuryWriteAbi = [
   {
     inputs: [
       { name: "token", type: "address" },

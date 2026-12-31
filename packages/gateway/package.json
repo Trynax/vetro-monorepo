@@ -1,6 +1,6 @@
 {
   "name": "@vetro-protocol/gateway",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "description": "Vetro Protocol gateway actions for viem.",
   "license": "MIT",
   "files": [
@@ -27,9 +27,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@vetro-protocol/treasury": "workspace:*",
-    "to-promise-event": "1.0.0",
-    "viem-erc20": "2.2.1"
+    "@vetro-protocol/treasury": "workspace:*"
   },
   "devDependencies": {
     "@tsconfig/node24": "24.0.4",
@@ -37,7 +35,7 @@
     "@vetro-protocol/core": "workspace:*",
     "@vitest/coverage-v8": "5.0.5",
     "typescript": "5.9.3",
-    "viem": "2.44.4",
+    "viem": "2.58.4",
     "vitest": "5.0.5"
   },
   "peerDependencies": {

@@ -3,6 +3,8 @@ import { previewDeposit } from "@vetro-protocol/gateway/actions";
 import {
   type Address,
   decodeFunctionData,
+  encodeFunctionData,
+  formatUnits,
   isAddress,
   isAddressEqual,
   isHex,
@@ -24,6 +26,7 @@ import {
   setMaxMint,
   slippage,
   usdc,
+  usdt,
   vusd,
 } from "./helpers.ts";
 
@@ -36,6 +39,26 @@ describe("swap mint", function () {
     "--rpc-url",
     rpcUrl,
   ];
+
+  const swapAmountIn = parseUnits(swapAmount, usdc.decimals);
+
+  const encodeDeposit = (minPeggedTokenOut: bigint) =>
+    encodeFunctionData({
+      abi: depositAbi,
+      args: [usdc.address, swapAmountIn, minPeggedTokenOut, TEST_ADDRESS],
+      functionName: "deposit",
+    });
+
+  const encodeDepositAtDefaultSlippage = async (gateway: Address) =>
+    encodeDeposit(
+      ((await previewDeposit(publicClient, {
+        address: gateway,
+        amountIn: swapAmountIn,
+        tokenIn: usdc.address,
+      })) *
+        999n) /
+        1000n,
+    );
 
   it("targets the chain the RPC is on, with no native value", async function () {
     const request = await runCli<TransactionRequest>(mintOnFork());
@@ -79,7 +102,7 @@ describe("swap mint", function () {
     expect(minPeggedTokenOut).toBe((preview * 995n) / 1000n);
   });
 
-  it("requires the full preview when --slippage is omitted", async function () {
+  it("applies the default slippage when --slippage is omitted", async function () {
     const request = await runCli<TransactionRequest>(mintOnFork());
     const { args } = decodeFunctionData({
       abi: depositAbi,
@@ -91,7 +114,7 @@ describe("swap mint", function () {
       amountIn: parseUnits(swapAmount, usdc.decimals),
       tokenIn: usdc.address,
     });
-    expect(args[2]).toBe(preview);
+    expect(args[2]).toBe((preview * 999n) / 1000n);
   });
 
   it("encodes the deposit when --to is the gateway's pegged token", async function () {
@@ -143,6 +166,16 @@ describe("swap mint", function () {
     expect(exitCode).toBe(1);
     expect(JSON.parse(stderr).error).toBe(
       `Amount has more decimals than "${usdc.symbol}" supports: ${usdc.decimals}`,
+    );
+  });
+
+  it("rejects an amount that would mint zero", async function () {
+    const { exitCode, stderr } = await runCliRaw(
+      mintOnFork(["--from", usdt.symbol, "--amount", "0.000001"]),
+    );
+    expect(exitCode).toBe(1);
+    expect(JSON.parse(stderr).error).toBe(
+      `Amount is too small to mint from "${usdt.symbol}": it mints 0`,
     );
   });
 
@@ -200,7 +233,165 @@ describe("swap mint", function () {
     }
   });
 
+  it("prints the calldata past the mint limit with --skip-state-checks", async function () {
+    const { to: gateway } = await runCli<TransactionRequest>(mintOnFork());
+    const { maxMintBefore } = await setMaxMint({
+      gateway,
+      maxMint: parseUnits("0.5", vusd.decimals),
+      rpcUrl,
+    });
+
+    try {
+      const { exitCode, stderr } = await runCliRaw(mintOnFork());
+      expect(exitCode).toBe(1);
+      expect(JSON.parse(stderr).error).toContain(
+        "Amount exceeds the mint limit",
+      );
+
+      const request = await runCli<TransactionRequest>(
+        mintOnFork(["--skip-state-checks"]),
+      );
+      expect(request.data).toBe(await encodeDepositAtDefaultSlippage(gateway));
+    } finally {
+      await setMaxMint({ gateway, maxMint: maxMintBefore, rpcUrl });
+    }
+  });
+
+  it("prints the calldata while deposits are paused with --skip-state-checks", async function () {
+    const { to: gateway } = await runCli<TransactionRequest>(mintOnFork());
+    await setDepositActive({
+      active: false,
+      gateway,
+      rpcUrl,
+      token: usdc.address,
+    });
+
+    try {
+      const { exitCode, stderr } = await runCliRaw(mintOnFork());
+      expect(exitCode).toBe(1);
+      expect(JSON.parse(stderr).error).toBe(
+        `Minting from "${usdc.symbol}" is paused`,
+      );
+
+      const request = await runCli<TransactionRequest>(
+        mintOnFork(["--skip-state-checks"]),
+      );
+      expect(request.data).toBe(await encodeDepositAtDefaultSlippage(gateway));
+    } finally {
+      await setDepositActive({
+        active: true,
+        gateway,
+        rpcUrl,
+        token: usdc.address,
+      });
+    }
+  });
+
+  it("encodes --min-out as the min out, in the pegged token's decimals", async function () {
+    const request = await runCli<TransactionRequest>(
+      mintOnFork(["--min-out", "12.5"]),
+    );
+    expect(request.data).toBe(encodeDeposit(parseUnits("12.5", vusd.decimals)));
+  });
+
+  it("rejects a --min-out above the preview", async function () {
+    const { to: gateway } = await runCli<TransactionRequest>(mintOnFork());
+    const preview = await previewDeposit(publicClient, {
+      address: gateway,
+      amountIn: swapAmountIn,
+      tokenIn: usdc.address,
+    });
+    const minOut = formatUnits(preview + 1n, vusd.decimals);
+
+    const { exitCode, stderr } = await runCliRaw(
+      mintOnFork(["--min-out", minOut]),
+    );
+    expect(exitCode).toBe(1);
+    expect(JSON.parse(stderr).error).toBe(
+      `Amount mints ${formatUnits(preview, vusd.decimals)} ${vusd.symbol}, below the --min-out of ${minOut} ${vusd.symbol}`,
+    );
+  });
+
+  it("rejects an amount that would mint zero with --min-out", async function () {
+    const { exitCode, stderr } = await runCliRaw(
+      mintOnFork([
+        "--from",
+        usdt.symbol,
+        "--amount",
+        "0.000001",
+        "--min-out",
+        "1",
+      ]),
+    );
+    expect(exitCode).toBe(1);
+    expect(JSON.parse(stderr).error).toBe(
+      `Amount is too small to mint from "${usdt.symbol}": it mints 0`,
+    );
+  });
+
+  it("does not read the preview with --min-out and --skip-state-checks", async function () {
+    const amountIn = parseUnits("0.000001", usdt.decimals);
+    const { to: gateway } = await runCli<TransactionRequest>(mintOnFork());
+    const preview = await previewDeposit(publicClient, {
+      address: gateway,
+      amountIn,
+      tokenIn: usdt.address,
+    });
+    expect(preview).toBe(0n);
+
+    const request = await runCli<TransactionRequest>(
+      mintOnFork([
+        "--from",
+        usdt.symbol,
+        "--amount",
+        "0.000001",
+        "--min-out",
+        "1",
+        "--skip-state-checks",
+      ]),
+    );
+    expect(request.data).toBe(
+      encodeFunctionData({
+        abi: depositAbi,
+        args: [
+          usdt.address,
+          amountIn,
+          parseUnits("1", vusd.decimals),
+          TEST_ADDRESS,
+        ],
+        functionName: "deposit",
+      }),
+    );
+  });
+
+  it("still rejects an amount that would mint zero with --skip-state-checks", async function () {
+    const { exitCode, stderr } = await runCliRaw(
+      mintOnFork([
+        "--from",
+        usdt.symbol,
+        "--amount",
+        "0.000001",
+        "--skip-state-checks",
+      ]),
+    );
+    expect(exitCode).toBe(1);
+    expect(JSON.parse(stderr).error).toBe(
+      `Amount is too small to mint from "${usdt.symbol}": it mints 0`,
+    );
+  });
+
+  it("rejects --min-out with --slippage as a usage error", async function () {
+    const { exitCode, stderr } = await runCliRaw(
+      mintOnFork(["--min-out", "1", "--slippage", slippage]),
+    );
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(
+      "option '--min-out <n>' cannot be used with option '--slippage <percent>'",
+    );
+  });
+
   it.for([
+    ["--min-out", "0"],
     ["--amount", "0"],
     ["--amount", "abc"],
     ["--amount", "-1"],

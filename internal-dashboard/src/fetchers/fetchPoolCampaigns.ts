@@ -2,7 +2,11 @@ import { type QueryClient } from "@tanstack/react-query";
 
 import { trackedPoolsOptions } from "../hooks/useTrackedPools";
 import { campaignKey } from "../lib/campaigns";
-import { type PoolCampaign, type TrackedPool } from "../lib/types";
+import {
+  type PoolCampaign,
+  type PoolCampaignData,
+  type TrackedPool,
+} from "../lib/types";
 
 import { fetchMerklCampaigns } from "./fetchMerklCampaigns";
 import { fetchStakeDaoCampaigns } from "./fetchStakeDaoCampaigns";
@@ -28,7 +32,7 @@ export const fetchPoolCampaigns = async function (queryClient: QueryClient) {
     ),
   ];
   if (addresses.length === 0) {
-    return {};
+    return { campaigns: {}, unavailableSources: [] };
   }
 
   const results = await Promise.allSettled([
@@ -46,7 +50,13 @@ export const fetchPoolCampaigns = async function (queryClient: QueryClient) {
     throw (results[0] as PromiseRejectedResult).reason;
   }
 
-  return Object.fromEntries(
+  const unavailableSources: PoolCampaignData["unavailableSources"] =
+    results.flatMap((result, index) =>
+      result.status === "rejected"
+        ? ([index === 0 ? "merkl" : "stakeDao"] as const)
+        : [],
+    );
+  const campaigns = Object.fromEntries(
     pools.map((pool) => [
       pool.id,
       poolKeys(pool).flatMap((key) =>
@@ -54,4 +64,5 @@ export const fetchPoolCampaigns = async function (queryClient: QueryClient) {
       ),
     ]),
   );
+  return { campaigns, unavailableSources } satisfies PoolCampaignData;
 };

@@ -327,13 +327,7 @@ export function encodeRepayAssets({
 
   return encodeFunctionData({
     abi: morphoBlueAbi,
-    args: [
-      marketParams,
-      shares === undefined ? amount : 0n,
-      shares ?? 0n,
-      onBehalf,
-      "0x",
-    ],
+    args: [marketParams, amount ?? 0n, shares ?? 0n, onBehalf, "0x"],
     functionName: "repay",
   });
 }

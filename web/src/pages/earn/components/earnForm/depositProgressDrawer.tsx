@@ -10,7 +10,8 @@ import {
 import { type Step, VerticalStepper } from "components/base/verticalStepper";
 import { DrawerFeesContainer } from "components/feesContainer";
 import { NetworkFees } from "components/networkFees";
-import type { ComponentProps } from "react";
+import { withFailureDescription } from "components/swapForm/swapProgressDrawer";
+import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TokenWithGateway } from "types";
 import { formatFiatNumberRoundDown } from "utils/format";
@@ -24,8 +25,10 @@ type Props = {
   assets: bigint;
   confirmText: Pick<Step, "description" | "title">;
   depositStep: DepositStep;
+  failureDescription?: string;
   needsApproval: boolean | undefined;
   networkFee: ComponentProps<typeof NetworkFees>["networkFee"];
+  notice?: ReactNode;
   onRetry?: VoidFunction;
   peggedToken: TokenWithGateway;
   progressLabel: string;
@@ -40,8 +43,10 @@ export function DepositProgressDrawer({
   assets,
   confirmText,
   depositStep,
+  failureDescription,
   needsApproval,
   networkFee,
+  notice,
   onRetry,
   peggedToken,
   progressLabel,
@@ -82,37 +87,42 @@ export function DepositProgressDrawer({
 
   return (
     <div className="flex h-full flex-col">
-      <TokenInteractionList>
-        <TokenInteraction
-          amount={amount}
-          detail={fiatDetail}
-          label={t("pages.earn.stake.you-will-stake")}
-          token={peggedToken}
-        />
-        <TokenInteraction
-          amount={
-            <RenderCryptoValue
-              status={sharesStatus}
-              token={shareToken}
-              value={shares}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <TokenInteractionList>
+          <TokenInteraction
+            amount={amount}
+            detail={fiatDetail}
+            label={t("pages.earn.stake.you-will-stake")}
+            token={peggedToken}
+          />
+          <TokenInteraction
+            amount={
+              <RenderCryptoValue
+                status={sharesStatus}
+                token={shareToken}
+                value={shares}
+              />
+            }
+            detail={receivedFiatDetail}
+            label={t("pages.earn.stake.you-will-receive-estimated")}
+            token={shareToken}
+          />
+        </TokenInteractionList>
+
+        <DrawerFeesContainer>
+          <NetworkFees networkFee={networkFee} />
+        </DrawerFeesContainer>
+
+        <div className="flex-1" />
+
+        <div className="flex flex-col gap-2 px-6 pb-6">
+          <p className="text-caption text-gray-500">{progressLabel}</p>
+          <div className="border-t border-gray-200">
+            <VerticalStepper
+              steps={withFailureDescription(steps, failureDescription)}
             />
-          }
-          detail={receivedFiatDetail}
-          label={t("pages.earn.stake.you-will-receive-estimated")}
-          token={shareToken}
-        />
-      </TokenInteractionList>
-
-      <DrawerFeesContainer>
-        <NetworkFees networkFee={networkFee} />
-      </DrawerFeesContainer>
-
-      <div className="flex-1" />
-
-      <div className="flex flex-col gap-2 px-6 pb-6">
-        <p className="text-caption text-gray-500">{progressLabel}</p>
-        <div className="border-t border-gray-200">
-          <VerticalStepper steps={steps} />
+          </div>
+          {notice}
         </div>
       </div>
 

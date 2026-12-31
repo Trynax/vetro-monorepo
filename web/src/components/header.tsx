@@ -1,11 +1,13 @@
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { openFlow, useActiveFlows } from "stores/flowStore";
 import { formatEvmAddress } from "utils/format";
 import { useAccount } from "wagmi";
 
 import { Button, ButtonIcon } from "./base/button";
 import { I18nLink } from "./base/i18nLink";
+import { TxCounter } from "./flows/txCounter";
 import { HeaderMenu } from "./headerMenu";
 import hamburgerIcon from "./icons/hamburger.svg";
 import vetroLogo from "./icons/vetroLogo.svg";
@@ -28,7 +30,23 @@ export function Header() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { t } = useTranslation();
-  const { isConnected } = useAccount();
+  const { address, isConnected } = useAccount();
+  const activeFlows = useActiveFlows(address);
+
+  const handleWalletDrawerClose = function (flowId?: string) {
+    setIsDrawerOpen(false);
+    if (flowId) {
+      openFlow(flowId);
+    }
+  };
+
+  const handleTxCounterClick = function () {
+    if (activeFlows.length === 1) {
+      openFlow(activeFlows[0]!.flowId);
+      return;
+    }
+    setIsDrawerOpen(true);
+  };
 
   useEffect(
     function closeDrawerOnDisconnect() {
@@ -56,9 +74,20 @@ export function Header() {
               );
             }
             return (
-              <Button onClick={() => setIsDrawerOpen(true)} size="xSmall">
-                {formatEvmAddress(account.address as `0x${string}`)}
-              </Button>
+              <div className="flex items-center gap-2">
+                {activeFlows.length > 0 && (
+                  <TxCounter
+                    count={activeFlows.length}
+                    needsAttention={activeFlows.every(
+                      (entry) => entry.flow.getSnapshot().status === "paused",
+                    )}
+                    onClick={handleTxCounterClick}
+                  />
+                )}
+                <Button onClick={() => setIsDrawerOpen(true)} size="xSmall">
+                  {formatEvmAddress(account.address as `0x${string}`)}
+                </Button>
+              </div>
             );
           }}
         </ConnectButton.Custom>
@@ -75,7 +104,7 @@ export function Header() {
       <div className="hidden justify-center border-b border-gray-200 py-2 md:flex xl:hidden">
         <NavBarLinks />
       </div>
-      {isDrawerOpen && <WalletDrawer onClose={() => setIsDrawerOpen(false)} />}
+      {isDrawerOpen && <WalletDrawer onClose={handleWalletDrawerClose} />}
       {isMobileMenuOpen && (
         <MobileNavMenu onClose={() => setIsMobileMenuOpen(false)} />
       )}

@@ -5,6 +5,16 @@ import { mainnet } from "networks/mainnet";
 import { type Address, type Chain, type Client } from "viem";
 import { useAccount } from "wagmi";
 
+export const canInstantWithdrawQueryKey = ({
+  account,
+  chainId,
+  stakingVaultAddress,
+}: {
+  account: Address | undefined;
+  chainId: Chain["id"];
+  stakingVaultAddress: Address;
+}) => ["can-instant-withdraw", chainId, account, stakingVaultAddress];
+
 export const canInstantWithdrawOptions = ({
   account,
   chainId,
@@ -24,7 +34,11 @@ export const canInstantWithdrawOptions = ({
         client: client!,
         stakingVaultAddress,
       }),
-    queryKey: ["can-instant-withdraw", chainId, account, stakingVaultAddress],
+    queryKey: canInstantWithdrawQueryKey({
+      account,
+      chainId,
+      stakingVaultAddress,
+    }),
     staleTime: Infinity,
   });
 

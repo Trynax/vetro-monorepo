@@ -1,3 +1,4 @@
+import { useQueries } from "@tanstack/react-query";
 import { stakingVaultAddresses } from "@vetro-protocol/earn";
 import { Badge } from "components/base/badge";
 import { FilterMenu } from "components/base/filterMenu";
@@ -5,26 +6,35 @@ import { SectionHeader } from "components/base/sectionHeader";
 import { StatusBadge } from "components/base/statusBadge";
 import { Table, type TableColumnDef } from "components/base/table";
 import { Header } from "components/base/table/header";
-import { Toast } from "components/base/toast";
 import { GeoRestrictedButton } from "components/geoRestrictedButton";
 import { RequireWalletConnected } from "components/requireWalletConnected";
+import type { EarnClaimVault } from "flows/meta";
+import { isRequestBusy } from "flows/rules";
+import { useEthereumClient } from "hooks/useEthereumClient";
+import { useEthereumWalletClient } from "hooks/useEthereumWalletClient";
 import { useNowTickingPast } from "hooks/useNowTickingPast";
+import { useStartFlow } from "hooks/useStartFlow";
+import { vaultPeggedTokenQueryOptions } from "hooks/useVaultPeggedToken";
+import type { TFunction } from "i18next";
 import { TableCellsIcon } from "pages/earn/icons/tableCellsIcon";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useHasActiveFlow } from "stores/flowStore";
+import { formatAmount } from "utils/token";
 import type { Address } from "viem";
+import { useAccount } from "wagmi";
 
 import { useExitTickets } from "../../hooks/useExitTickets";
 import type { ExitTicket } from "../../types";
 
 import { ActionsCell } from "./actionsCell";
+import { isBatchClaimRunning, isClaimOf, isClaimRunning } from "./claimFlows";
 import { CooldownCell } from "./cooldownCell";
 import { DateCreatedCell } from "./dateCreatedCell";
 import { EmptyState } from "./emptyState";
 import { getTicketStatus } from "./getTicketStatus";
 import { TxsCell } from "./txsCell";
 import { WithdrawalCell } from "./withdrawalCell";
-import { type VaultWithdrawal, WithdrawAllDrawer } from "./withdrawAllDrawer";
 
 const statusLabels = {
   cooldown: "pages.earn.exit-tickets.cooldown-in-progress",
@@ -53,14 +63,10 @@ function StatusCell({ ticket }: StatusCellProps) {
 
 export const getColumns = ({
   isWithdrawingAll,
-  onDeleteSuccess,
-  onWithdrawingChange,
   t,
 }: {
   isWithdrawingAll: boolean;
-  onDeleteSuccess: VoidFunction;
-  onWithdrawingChange: (isWithdrawing: boolean) => void;
-  t: ReturnType<typeof useTranslation>["t"];
+  t: TFunction;
 }): TableColumnDef<ExitTicket>[] => [
   {
     cell: ({ row }) => <DateCreatedCell ticket={row.original} />,
@@ -101,8 +107,6 @@ export const getColumns = ({
       <ActionsCell
         disabled={isWithdrawingAll}
         key={row.original.requestId}
-        onDeleteSuccess={onDeleteSuccess}
-        onWithdrawingChange={onWithdrawingChange}
         ticket={row.original}
       />
     ),
@@ -149,6 +153,12 @@ function WithdrawAllButton({
   );
 }
 
+type VaultWithdrawal = {
+  amount: bigint;
+  requestIds: bigint[];
+  stakingVaultAddress: Address;
+};
+
 // Group ready tickets by staking vault: one claim transaction per vault.
 function groupByVault(readyTickets: ExitTicket[]) {
   const map = new Map<Address, VaultWithdrawal>();
@@ -166,8 +176,12 @@ function groupByVault(readyTickets: ExitTicket[]) {
 }
 
 export function ExitTickets() {
+  const { address: account } = useAccount();
   const { data, isLoading } = useExitTickets();
   const { t } = useTranslation();
+  const { data: walletClient } = useEthereumWalletClient();
+  const publicClient = useEthereumClient();
+  const { mutate: runFlow } = useStartFlow("earn.claim-all");
   const now = useNowTickingPast(data, (ticket) =>
     ticket.cancelTxHash || ticket.claimTxHash
       ? undefined
@@ -177,10 +191,8 @@ export function ExitTickets() {
     "completed",
     "pending",
   ]);
-  const [isWithdrawAllDrawerOpen, setIsWithdrawAllDrawerOpen] = useState(false);
-  const [showDeleteToast, setShowDeleteToast] = useState(false);
-  const [showWithdrawAllToast, setShowWithdrawAllToast] = useState(false);
-  const [withdrawingSingleCount, setWithdrawingSingleCount] = useState(0);
+  const isWithdrawingAll = useHasActiveFlow(account, isBatchClaimRunning);
+  const isWithdrawing = useHasActiveFlow(account, isClaimRunning);
 
   const readyTickets = useMemo(
     () =>
@@ -189,6 +201,23 @@ export function ExitTickets() {
       ),
     [data, now],
   );
+
+  const withdrawals = useMemo(() => groupByVault(readyTickets), [readyTickets]);
+  const claims = withdrawals.map(
+    ({ requestIds, stakingVaultAddress: address }) => ({
+      address,
+      requestIds,
+    }),
+  );
+  const isClaimBusy = useHasActiveFlow(account, isRequestBusy(claims));
+  const peggedTokens = useQueries({
+    queries: withdrawals.map(({ stakingVaultAddress: address }) =>
+      vaultPeggedTokenQueryOptions({
+        client: publicClient,
+        stakingVaultAddress: address,
+      }),
+    ),
+  });
 
   const filterOptions = useMemo(
     () => [
@@ -205,19 +234,55 @@ export function ExitTickets() {
   );
 
   const columns = useMemo(
-    () =>
-      getColumns({
-        isWithdrawingAll: isWithdrawAllDrawerOpen,
-        onDeleteSuccess() {
-          setShowDeleteToast(true);
-        },
-        onWithdrawingChange(isWithdrawing) {
-          setWithdrawingSingleCount((c) => c + (isWithdrawing ? 1 : -1));
-        },
-        t,
-      }),
-    [isWithdrawAllDrawerOpen, t],
+    () => getColumns({ isWithdrawingAll, t }),
+    [isWithdrawingAll, t],
   );
+
+  const handleWithdrawAll = function () {
+    const vaults = withdrawals.flatMap(function (
+      { amount, stakingVaultAddress: address },
+      index,
+    ): EarnClaimVault[] {
+      const peggedToken = peggedTokens[index]?.data;
+      return peggedToken
+        ? [{ amount, peggedToken, stakingVaultAddress: address }]
+        : [];
+    });
+    const [first] = vaults;
+    if (
+      !account ||
+      !first ||
+      !walletClient ||
+      !publicClient ||
+      vaults.length !== withdrawals.length
+    ) {
+      return;
+    }
+    const activity = {
+      page: "earn" as const,
+      text: t("pages.earn.activity.claim-withdraw-text", {
+        amount: formatAmount({
+          amount: first.amount,
+          decimals: first.peggedToken.decimals,
+          isError: false,
+        }),
+        symbol: first.peggedToken.symbol,
+      }),
+      title: `${t("nav.earn")} · ${t("pages.earn.exit-tickets.withdraw-all")}`,
+    };
+    runFlow({
+      input: { receiver: account, withdrawals: claims },
+      meta: {
+        tracked: [{ activity, stepId: "claim" }],
+        type: "earn.claim-all",
+        vaults,
+      },
+      publicClient,
+      replaces: (entry) => entry.meta.type === "earn.claim-all",
+      supersedes: isClaimOf(claims),
+      walletClient,
+    });
+  };
 
   // Filter and sort data based on selected filters and ticket status
   const filteredData = useMemo(
@@ -276,11 +341,12 @@ export function ExitTickets() {
             count={readyTickets.length}
             disabled={
               readyTickets.length === 0 ||
-              isWithdrawAllDrawerOpen ||
-              withdrawingSingleCount > 0
+              isWithdrawing ||
+              isClaimBusy ||
+              peggedTokens.some((query) => query.data === undefined)
             }
-            isWithdrawing={isWithdrawAllDrawerOpen}
-            onWithdrawAll={() => setIsWithdrawAllDrawerOpen(true)}
+            isWithdrawing={isWithdrawingAll}
+            onWithdrawAll={handleWithdrawAll}
           />
         </div>
       </SectionHeader>
@@ -296,29 +362,6 @@ export function ExitTickets() {
         placeholder={<EmptyState stakingVaultAddress={stakingVaultAddress} />}
         priorityColumnIdsOnSmall={["actions"]}
       />
-      {isWithdrawAllDrawerOpen && (
-        <WithdrawAllDrawer
-          onClose={() => setIsWithdrawAllDrawerOpen(false)}
-          onSuccess={() => setShowWithdrawAllToast(true)}
-          withdrawals={groupByVault(readyTickets)}
-        />
-      )}
-      {showDeleteToast && (
-        <Toast
-          description={t("pages.earn.exit-tickets.delete-toast-description")}
-          onClose={() => setShowDeleteToast(false)}
-          title={t("pages.earn.exit-tickets.delete-toast-title")}
-        />
-      )}
-      {showWithdrawAllToast && (
-        <Toast
-          description={t(
-            "pages.earn.exit-tickets.withdraw-all-toast-description",
-          )}
-          onClose={() => setShowWithdrawAllToast(false)}
-          title={t("pages.earn.exit-tickets.withdraw-all-toast-title")}
-        />
-      )}
     </div>
   );
 }

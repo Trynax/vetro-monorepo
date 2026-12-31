@@ -9,12 +9,7 @@ const emptyArray: never[] = [];
 
 export function ExitTicketsSkeleton() {
   const { t } = useTranslation();
-  const columns = getColumns({
-    isWithdrawingAll: false,
-    onDeleteSuccess() {},
-    onWithdrawingChange() {},
-    t,
-  });
+  const columns = getColumns({ isWithdrawingAll: false, t });
 
   return (
     <div>

@@ -1,297 +1,140 @@
 import {
   type Address,
-  type TransactionReceipt,
-  type WalletClient,
+  type Client,
+  decodeFunctionData,
   zeroAddress,
-  zeroHash,
 } from "viem";
-import { waitForTransactionReceipt, writeContract } from "viem/actions";
+import { writeContract } from "viem/actions";
 import { sepolia } from "viem/chains";
 import { describe, expect, it, vi } from "vitest";
 
-import { requestRedeem } from "../../src/actions/wallet/requestRedeem.ts";
-import { stakingVaultAddresses } from "../../src/stakingVaultAddresses.ts";
+import { stakingVaultAbi } from "../../src/abi/stakingVaultAbi.ts";
+import { getCooldownEnabled } from "../../src/actions/public/getCooldownEnabled.ts";
+import {
+  checkRequestRedeem,
+  encodeRequestRedeem,
+  requestRedeem,
+  validateRequestRedeem,
+} from "../../src/actions/wallet/requestRedeem.ts";
 
+vi.mock("../../src/actions/public/getCooldownEnabled.ts", () => ({
+  getCooldownEnabled: vi.fn(),
+}));
 vi.mock("viem/actions", () => ({
-  waitForTransactionReceipt: vi.fn(),
   writeContract: vi.fn(),
 }));
 
-const mockWalletClient = {
-  account: {
-    address: "0x1111111111111111111111111111111111111111" as Address,
-  },
-  chain: sepolia,
-} as unknown as WalletClient;
-
-const validParameters = {
-  owner: "0x2222222222222222222222222222222222222222" as Address,
-  shares: BigInt(1000),
-  vaultAddress: stakingVaultAddresses[0],
+const account = {
+  address: "0x1111111111111111111111111111111111111111" as Address,
+  type: "json-rpc" as const,
 };
 
+const client = { account, chain: sepolia } as unknown as Client;
+
+const params = {
+  address: "0x3333333333333333333333333333333333333333" as Address,
+  owner: "0x2222222222222222222222222222222222222222" as Address,
+  shares: 1000n,
+};
+
+const hash = `0x${"ab".repeat(32)}` as const;
+
+describe("validateRequestRedeem", function () {
+  it("returns undefined for valid params", function () {
+    expect(validateRequestRedeem(params)).toBeUndefined();
+  });
+
+  it.each([
+    [{ address: "0xinvalid" as Address }, "Invalid StakingVault address"],
+    [{ address: zeroAddress }, "Invalid StakingVault address"],
+    [{ owner: "0xinvalid" as Address }, "Invalid owner address"],
+    [{ owner: zeroAddress }, "Owner address cannot be zero address"],
+    [{ shares: 1000 as unknown as bigint }, "Shares must be a bigint"],
+    [{ shares: 0n }, "Shares must be greater than 0"],
+    [{ shares: -1n }, "Shares must be greater than 0"],
+  ])("returns the reason for %o", function (change, reason) {
+    expect(validateRequestRedeem({ ...params, ...change })).toBe(reason);
+  });
+});
+
+describe("checkRequestRedeem", function () {
+  it("returns the validation reason and reads nothing", async function () {
+    await expect(
+      checkRequestRedeem(client, { ...params, shares: 0n }),
+    ).resolves.toBe("Shares must be greater than 0");
+    expect(getCooldownEnabled).not.toHaveBeenCalled();
+  });
+
+  it("reads the cooldown flag of the staking vault", async function () {
+    vi.mocked(getCooldownEnabled).mockResolvedValue(true);
+
+    await expect(checkRequestRedeem(client, params)).resolves.toBeUndefined();
+
+    expect(getCooldownEnabled).toHaveBeenCalledExactlyOnceWith(client, {
+      address: params.address,
+    });
+  });
+
+  it("returns the reason when the cooldown is not enabled", async function () {
+    vi.mocked(getCooldownEnabled).mockResolvedValue(false);
+
+    await expect(checkRequestRedeem(client, params)).resolves.toBe(
+      "Cooldown is not enabled",
+    );
+  });
+});
+
 describe("requestRedeem", function () {
-  it("should emit 'request-redeem-failed-validation' if client is not defined", async function () {
-    const { emitter, promise } = requestRedeem(
-      // @ts-expect-error - Testing invalid input
-      undefined,
-      validParameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-redeem-failed-validation", onFailedValidation);
-    emitter.on("request-redeem-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Client is not defined",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
+  it("rejects when the client has no account", async function () {
+    await expect(
+      requestRedeem({ chain: sepolia } as unknown as Client, params),
+    ).rejects.toThrow("Client must have an account");
+    expect(writeContract).not.toHaveBeenCalled();
   });
 
-  it("should emit 'request-redeem-failed-validation' if client.account is not defined", async function () {
-    const clientWithoutAccount = {
+  it("rejects when the client has no chain", async function () {
+    await expect(
+      requestRedeem({ account } as unknown as Client, params),
+    ).rejects.toThrow("Chain is not defined on wallet client");
+    expect(writeContract).not.toHaveBeenCalled();
+  });
+
+  it("rejects with the validation reason", async function () {
+    await expect(
+      requestRedeem(client, { ...params, owner: zeroAddress }),
+    ).rejects.toThrow("Owner address cannot be zero address");
+    expect(writeContract).not.toHaveBeenCalled();
+  });
+
+  it("calls writeContract one time and returns the hash", async function () {
+    vi.mocked(writeContract).mockResolvedValue(hash);
+
+    await expect(requestRedeem(client, params)).resolves.toBe(hash);
+
+    expect(writeContract).toHaveBeenCalledExactlyOnceWith(client, {
+      abi: stakingVaultAbi,
+      account,
+      address: params.address,
+      args: [1000n, params.owner],
       chain: sepolia,
-    } as unknown as WalletClient;
-
-    const { emitter, promise } = requestRedeem(
-      clientWithoutAccount,
-      validParameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-redeem-failed-validation", onFailedValidation);
-    emitter.on("request-redeem-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Client must have an account",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
+      functionName: "requestRedeem",
+    });
   });
 
-  it("should emit 'request-redeem-failed-validation' when client chain is not defined", async function () {
-    const clientWithoutChain = {
-      account: mockWalletClient.account,
-    } as WalletClient;
+  it("rejects with the error of writeContract", async function () {
+    const error = new Error("execution reverted");
+    vi.mocked(writeContract).mockRejectedValue(error);
 
-    const { emitter, promise } = requestRedeem(
-      clientWithoutChain,
-      validParameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-redeem-failed-validation", onFailedValidation);
-    emitter.on("request-redeem-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Chain is not defined on wallet client",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
+    await expect(requestRedeem(client, params)).rejects.toBe(error);
   });
+});
 
-  it("should emit 'request-redeem-failed-validation' if vault address is invalid", async function () {
-    const parameters = {
-      ...validParameters,
-      vaultAddress: zeroAddress,
-    };
-
-    const { emitter, promise } = requestRedeem(mockWalletClient, parameters);
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-redeem-failed-validation", onFailedValidation);
-    emitter.on("request-redeem-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Invalid StakingVault address",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'request-redeem-failed-validation' if owner address is not valid", async function () {
-    const parameters = {
-      ...validParameters,
-      owner: "invalid_owner",
-    };
-
-    const { emitter, promise } = requestRedeem(
-      mockWalletClient,
-      // @ts-expect-error - Testing invalid input
-      parameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-redeem-failed-validation", onFailedValidation);
-    emitter.on("request-redeem-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Invalid owner address",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'request-redeem-failed-validation' if owner address is zero address", async function () {
-    const parameters = {
-      ...validParameters,
-      owner: zeroAddress,
-    };
-
-    const { emitter, promise } = requestRedeem(mockWalletClient, parameters);
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-redeem-failed-validation", onFailedValidation);
-    emitter.on("request-redeem-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Owner address cannot be zero address",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'request-redeem-failed-validation' if shares is not a bigint", async function () {
-    const parameters = { ...validParameters, shares: 1000 };
-
-    const { emitter, promise } = requestRedeem(
-      mockWalletClient,
-      // @ts-expect-error - Testing invalid input
-      parameters,
-    );
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-redeem-failed-validation", onFailedValidation);
-    emitter.on("request-redeem-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Shares must be a bigint",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'request-redeem-failed-validation' if shares is zero", async function () {
-    const parameters = { ...validParameters, shares: BigInt(0) };
-
-    const { emitter, promise } = requestRedeem(mockWalletClient, parameters);
-
-    const onFailedValidation = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-redeem-failed-validation", onFailedValidation);
-    emitter.on("request-redeem-settled", onSettled);
-
-    await promise;
-
-    expect(onFailedValidation).toHaveBeenCalledExactlyOnceWith(
-      "Shares must be greater than 0",
-    );
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit success events when request redeem succeeds", async function () {
-    const receipt = {
-      status: "success",
-    } as TransactionReceipt;
-
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue(receipt);
-
-    const { emitter, promise } = requestRedeem(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onPreRequestRedeem = vi.fn();
-    const onUserSignedRequestRedeem = vi.fn();
-    const onTransactionSucceeded = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("pre-request-redeem", onPreRequestRedeem);
-    emitter.on("user-signed-request-redeem", onUserSignedRequestRedeem);
-    emitter.on("request-redeem-transaction-succeeded", onTransactionSucceeded);
-    emitter.on("request-redeem-settled", onSettled);
-
-    await promise;
-
-    expect(onPreRequestRedeem).toHaveBeenCalledOnce();
-    expect(onUserSignedRequestRedeem).toHaveBeenCalledExactlyOnceWith(zeroHash);
-    expect(onTransactionSucceeded).toHaveBeenCalledExactlyOnceWith(receipt);
-    expect(writeContract).toHaveBeenCalledOnce();
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'user-signing-request-redeem-error' when signing fails", async function () {
-    vi.mocked(writeContract).mockRejectedValue(new Error("Signing error"));
-
-    const { emitter, promise } = requestRedeem(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onPreRequestRedeem = vi.fn();
-    const onSigningError = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("pre-request-redeem", onPreRequestRedeem);
-    emitter.on("user-signing-request-redeem-error", onSigningError);
-    emitter.on("request-redeem-settled", onSettled);
-
-    await promise;
-
-    expect(onPreRequestRedeem).toHaveBeenCalledOnce();
-    expect(onSigningError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
-    expect(onSettled).toHaveBeenCalledOnce();
-  });
-
-  it("should emit 'request-redeem-transaction-reverted' when transaction reverts", async function () {
-    const receipt = {
-      status: "reverted",
-    } as TransactionReceipt;
-
-    vi.mocked(writeContract).mockResolvedValue(zeroHash);
-    vi.mocked(waitForTransactionReceipt).mockResolvedValue(receipt);
-
-    const { emitter, promise } = requestRedeem(
-      mockWalletClient,
-      validParameters,
-    );
-
-    const onTransactionReverted = vi.fn();
-    const onTransactionSucceeded = vi.fn();
-    const onSettled = vi.fn();
-
-    emitter.on("request-redeem-transaction-reverted", onTransactionReverted);
-    emitter.on("request-redeem-transaction-succeeded", onTransactionSucceeded);
-    emitter.on("request-redeem-settled", onSettled);
-
-    await promise;
-
-    expect(onTransactionReverted).toHaveBeenCalledExactlyOnceWith(receipt);
-    expect(onTransactionSucceeded).not.toHaveBeenCalled();
-    expect(onSettled).toHaveBeenCalledOnce();
+describe("encodeRequestRedeem", function () {
+  it("encodes the requestRedeem call", function () {
+    const data = encodeRequestRedeem({ owner: params.owner, shares: 1000n });
+    expect(decodeFunctionData({ abi: stakingVaultAbi, data })).toEqual({
+      args: [1000n, params.owner],
+      functionName: "requestRedeem",
+    });
   });
 });

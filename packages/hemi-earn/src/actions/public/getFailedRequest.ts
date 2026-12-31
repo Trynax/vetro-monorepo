@@ -11,7 +11,7 @@ export type FailedRequest = {
   tokenIn: Address;
 };
 
-export const getFailedRequest = async function (
+export async function getFailedRequest(
   client: Client,
   {
     address,
@@ -37,4 +37,4 @@ export const getFailedRequest = async function (
     args: [requestId],
     functionName: "failedRequests",
   });
-};
+}

@@ -1,6 +1,6 @@
+import { DEFAULT_SLIPPAGE } from "@vetro-protocol/core";
 import type { TokenWithGateway } from "types";
 import { sanitizeAmount } from "utils/sanitizeAmount";
-import { DEFAULT_SLIPPAGE } from "utils/slippage";
 
 import type { SwapFormState } from "./types";
 

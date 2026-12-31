@@ -3,7 +3,7 @@ import { type Address, type Client, type Hash, zeroHash } from "viem";
 import { readContract } from "viem/actions";
 
 import { morphoBlueAbi } from "../../abi/morphoBlueAbi.ts";
-export const getMarketParams = async function ({
+export async function getMarketParams({
   address,
   client,
   marketId,
@@ -38,4 +38,4 @@ export const getMarketParams = async function ({
   );
 
   return { collateralToken, irm, lltv, loanToken, oracle };
-};
+}

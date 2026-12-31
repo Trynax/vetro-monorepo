@@ -1,7 +1,11 @@
 import type { BridgeableToken } from "types";
 import { describe, expect, it } from "vitest";
 
-import { pickCounterpartToken } from "../../src/utils/bridge";
+import {
+  getBridgeInputError,
+  getFeeQuoteAmount,
+  pickCounterpartToken,
+} from "../../src/utils/bridge";
 
 const makeToken = (symbol: string, chainId: number) =>
   ({
@@ -74,5 +78,58 @@ describe("pickCounterpartToken", function () {
     expect(
       pickCounterpartToken({ current, token, tokens: [current, match] }),
     ).toBe(match);
+  });
+});
+
+describe("getBridgeInputError", function () {
+  const balances = { fromTokenBalance: 10n ** 18n, nativeBalance: 10n ** 18n };
+
+  it("returns amount-too-small-to-bridge when the recipient receives nothing", function () {
+    expect(
+      getBridgeInputError({ ...balances, amount: 100n, amountReceived: 0n }),
+    ).toBe("amount-too-small-to-bridge");
+  });
+
+  it("returns no error while the OFT quote is loading", function () {
+    expect(
+      getBridgeInputError({
+        ...balances,
+        amount: 100n,
+        amountReceived: undefined,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("returns no error when the recipient receives a positive amount", function () {
+    expect(
+      getBridgeInputError({ ...balances, amount: 100n, amountReceived: 99n }),
+    ).toBeUndefined();
+  });
+
+  it("returns the balance error when the amount exceeds the balance", function () {
+    expect(
+      getBridgeInputError({
+        amount: 2n * 10n ** 18n,
+        amountReceived: 2n * 10n ** 18n,
+        fromTokenBalance: 10n ** 18n,
+        nativeBalance: 10n ** 18n,
+      }),
+    ).toBe("insufficient-balance");
+  });
+});
+
+describe("getFeeQuoteAmount", function () {
+  it("returns the amount when the recipient receives a positive amount", function () {
+    expect(getFeeQuoteAmount({ amount: 100n, amountReceived: 99n })).toBe(100n);
+  });
+
+  it("returns 0n when the recipient receives nothing", function () {
+    expect(getFeeQuoteAmount({ amount: 100n, amountReceived: 0n })).toBe(0n);
+  });
+
+  it("returns the amount while the OFT quote is loading or failed", function () {
+    expect(getFeeQuoteAmount({ amount: 100n, amountReceived: undefined })).toBe(
+      100n,
+    );
   });
 });

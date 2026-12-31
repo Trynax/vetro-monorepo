@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import type { Token } from "@vetro-protocol/core";
 import { Drawer } from "components/base/drawer";
 import { DrawerLoader } from "components/base/drawer/drawerLoader";
@@ -6,18 +5,13 @@ import { Toast } from "components/base/toast";
 import type { TransactionStep } from "components/earn/transactionProgressDrawer";
 import { GeoRestrictedButton } from "components/geoRestrictedButton";
 import { useActivityTracking } from "hooks/useActivityTracking";
-import { useCloseOnSuccess } from "hooks/useCloseOnSuccess";
-import { useEthereumClient } from "hooks/useEthereumClient";
-import { useNowTickingPast } from "hooks/useNowTickingPast";
 import {
   type CancelExitRequestEmitter,
   useCancelExitRequest,
 } from "pages/earn/hooks/targetYieldPool/useCancelExitRequest";
 import { useCancelExitRequestFees } from "pages/earn/hooks/targetYieldPool/useCancelExitRequestFees";
-import { epochOptions } from "pages/earn/hooks/targetYieldPool/useEpoch";
-import { useEpochId } from "pages/earn/hooks/targetYieldPool/useEpochId";
 import { useRedeemRequest } from "pages/earn/hooks/targetYieldPool/useRedeemRequest";
-import { Suspense, useCallback, useState } from "react";
+import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { lazyWithReload } from "utils/lazyWithReload";
 import { formatAmount } from "utils/token";
@@ -28,30 +22,6 @@ const CancelExitProgressDrawer = lazyWithReload(() =>
     default: m.CancelExitProgressDrawer,
   })),
 );
-
-// The redeem request key does not change when the exit window ends during
-// shutdown, so the cached canCancel can outlive the contract's window check.
-function useCanCancel({
-  canCancel,
-  stakingVaultAddress,
-}: {
-  canCancel: boolean | undefined;
-  stakingVaultAddress: Address;
-}) {
-  const client = useEthereumClient();
-  const { data: epochId } = useEpochId(stakingVaultAddress);
-  const { data: exitWindowEnd } = useQuery({
-    ...epochOptions({ client, epochId, stakingVaultAddress }),
-    select: (epoch) => epoch.exitWindow.end,
-  });
-  const now = useNowTickingPast(
-    exitWindowEnd === undefined ? undefined : [exitWindowEnd],
-    Number,
-  );
-  return (
-    !!canCancel && exitWindowEnd !== undefined && BigInt(now) < exitWindowEnd
-  );
-}
 
 type Props = {
   peggedToken: Token;
@@ -67,12 +37,8 @@ export const CancelExitRequest = function ({
   const { t } = useTranslation();
   const { data } = useRedeemRequest(stakingVaultAddress);
   const shares = data?.shares ?? 0n;
-  const canCancel = useCanCancel({
-    canCancel: data?.canCancel,
-    stakingVaultAddress,
-  });
+  const canCancel = !!data?.canCancel;
   const [cancelStep, setCancelStep] = useState<TransactionStep>("idle");
-  const [requestCloseDrawer, setRequestCloseDrawer] = useState(false);
   const [showToast, setShowToast] = useState(false);
   const [submitted, setSubmitted] = useState<{
     assets: bigint;
@@ -128,13 +94,6 @@ export const CancelExitRequest = function ({
     stakingVaultAddress,
   });
 
-  const startCloseDrawer = useCallback(() => setRequestCloseDrawer(true), []);
-
-  useCloseOnSuccess({
-    onClose: startCloseDrawer,
-    success: submitted !== null && cancelStep === "completed",
-  });
-
   const cancel = function () {
     setCancelStep("idle");
     cancelExitRequestMutation.mutate(undefined, { onError: handleFailed });
@@ -149,7 +108,6 @@ export const CancelExitRequest = function ({
   };
 
   const handleCloseDrawer = function () {
-    setRequestCloseDrawer(false);
     setSubmitted(null);
   };
 
@@ -166,7 +124,7 @@ export const CancelExitRequest = function ({
       {submitted ? (
         <Drawer
           onClose={handleCloseDrawer}
-          requestClose={requestCloseDrawer}
+          success={cancelStep === "completed"}
           title={t("pages.earn.fixed-term.cancel-exit-in-progress")}
         >
           <Suspense fallback={<DrawerLoader />}>

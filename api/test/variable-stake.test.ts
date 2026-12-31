@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/cloudflare";
 import {
   stakingVaultAddresses,
   sVetBtcAddress,
@@ -30,6 +31,7 @@ vi.mock("../src/merkl.ts", () => ({
   getOpportunityCampaigns: vi.fn(),
   getUserRewards: vi.fn(),
 }));
+vi.mock("@sentry/cloudflare", () => ({ captureException: vi.fn() }));
 
 vi.mock("@vetro-protocol/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vetro-protocol/core")>()),
@@ -192,6 +194,25 @@ describe("variable-stake/getApyForVault", function () {
 });
 
 describe("variable-stake/getApyByVault", function () {
+  it("reports a dropped vault and calls onDropped", async function () {
+    const onDropped = vi.fn();
+
+    await getApyByVault({
+      onDropped,
+      async readApy(vaultAddress) {
+        if (vaultAddress === sVetBtcAddress) {
+          throw new Error("execution reverted");
+        }
+        return { apy: 9.95 };
+      },
+    });
+
+    expect(onDropped).toHaveBeenCalledOnce();
+    expect(Sentry.captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "execution reverted" }),
+    );
+  });
+
   it("omits a rejected vault and keeps healthy vault values", async function () {
     const result = await getApyByVault({
       async readApy(vaultAddress) {

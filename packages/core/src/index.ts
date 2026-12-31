@@ -12,6 +12,7 @@ export { vetroLinks } from "./links.ts";
 export { gatewayAddresses, gateways } from "./protocolGraph.ts";
 export { restrictedCountries } from "./restrictedCountries.ts";
 export { sanctionedCountries } from "./sanctionedCountries.ts";
+export { DEFAULT_SLIPPAGE } from "./slippage.ts";
 export {
   sVetBtcAddress,
   sVusdAddress,
@@ -24,4 +25,6 @@ export {
 export { knownTokens } from "./tokens.ts";
 export type { Gateway, StrategySource, Token } from "./types.ts";
 export { isAddressValid } from "./utils/isAddressValid.ts";
+export { redactAddresses } from "./utils/redactAddresses.ts";
+export { redactValues } from "./utils/redactValues.ts";
 export { updateRpcUrls } from "./utils/updateRpcUrls.ts";

@@ -9,6 +9,7 @@ export async function getActiveRequestIds(
   parameters: {
     account: Address;
     address: Address;
+    blockNumber?: bigint;
   },
 ) {
   if (!client) {
@@ -27,10 +28,18 @@ export async function getActiveRequestIds(
     throw new Error("Account address is invalid");
   }
 
+  if (
+    parameters.blockNumber !== undefined &&
+    typeof parameters.blockNumber !== "bigint"
+  ) {
+    throw new Error("Block number must be a bigint");
+  }
+
   return readContract(client, {
     abi: stakingVaultAbi,
     address: parameters.address,
     args: [parameters.account],
+    blockNumber: parameters.blockNumber,
     functionName: "getActiveRequestIds",
   });
 }

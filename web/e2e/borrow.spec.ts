@@ -17,17 +17,17 @@ import { getMainnetToken, waitForBalance } from "./helpers";
 const hemiBtc = getMainnetToken("hemiBTC");
 const vusd = getMainnetToken("VUSD");
 const hemiBtcVusdMarketId = marketIds[0] as MarketId;
-const COLLATERAL_DISPLAY = "0.05";
+const COLLATERAL_DISPLAY = "4";
 const COLLATERAL_AMOUNT = parseUnits(COLLATERAL_DISPLAY, hemiBtc.decimals);
 const BORROW_DISPLAY = "1000";
 const BORROW_AMOUNT = parseUnits(BORROW_DISPLAY, vusd.decimals);
 const BORROW_MORE_DISPLAY = "500";
 const BORROW_MORE_AMOUNT = parseUnits(BORROW_MORE_DISPLAY, vusd.decimals);
-const SUPPLY_MORE_DISPLAY = "0.02";
+const SUPPLY_MORE_DISPLAY = "2";
 const SUPPLY_MORE_AMOUNT = parseUnits(SUPPLY_MORE_DISPLAY, hemiBtc.decimals);
 const REPAY_DISPLAY = "400";
 const REPAY_AMOUNT = parseUnits(REPAY_DISPLAY, vusd.decimals);
-const WITHDRAW_DISPLAY = "0.02";
+const WITHDRAW_DISPLAY = "2";
 const WITHDRAW_AMOUNT = parseUnits(WITHDRAW_DISPLAY, hemiBtc.decimals);
 
 const escapeRegExp = (text: string) =>

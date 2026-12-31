@@ -73,8 +73,17 @@ From `@vetro-protocol/morpho-blue-market/actions`:
 
 - Public actions (reads):
   - `getMarketParams({ address, client, marketId })` — the market's `MarketParams`: `collateralToken`, `irm`, `lltv`, `loanToken` and `oracle`.
-- Wallet actions (writes): `borrowAssets`, `repayAssets`, `supplyCollateral`, `supplyCollateralAndBorrow`, `withdrawCollateral`. Each is called as `action(walletClient, params)` and returns `{ emitter, promise }`.
-- Calldata encoders: `encodeBorrowAssets`, `encodeRepayAssets`, `encodeSupplyCollateral`, `encodeWithdrawCollateral`.
+- Wallet actions (writes): each returns `{ emitter, promise }`. Every one takes the Morpho Blue contract `address` and the `marketId`. For supply and asset-based repayment, `approveAmount` is optional and defaults to the supplied or repaid amount.
+  - `borrowAssets(walletClient, { address, amount, marketId, onBehalf, receiver })` — borrows `amount` of the loan token against `onBehalf`'s collateral and sends it to `receiver`.
+  - `repayAssets(walletClient, { address, amount | shares, approveAmount?, marketId, onBehalf })` — repays loan token assets or borrow shares for `onBehalf`. Share mode requires `approveAmount` and can clear the full debt without dust.
+  - `supplyCollateral(walletClient, { address, amount, approveAmount?, marketId, onBehalf })` — supplies `amount` of the collateral token for `onBehalf`, approving it first if needed.
+  - `supplyCollateralAndBorrow(walletClient, { address, approveAmount?, borrowAmount, collateralAmount, marketId, onBehalf, receiver })` — supplies `collateralAmount`, then borrows `borrowAmount` and sends it to `receiver`. `approveAmount` defaults to `collateralAmount`.
+  - `withdrawCollateral(walletClient, { address, amount, marketId, onBehalf, receiver })` — withdraws `amount` of `onBehalf`'s collateral to `receiver`.
+- Calldata encoders: each returns the calldata of one write without sending anything. They take `marketParams` instead of `address` and `marketId`.
+  - `encodeBorrowAssets({ amount, marketParams, onBehalf, receiver })` — `borrow`.
+  - `encodeRepayAssets({ amount | shares, marketParams, onBehalf })` — `repay`. Give exactly one: `amount` repays assets, and `shares` repays borrow shares. Use all the borrow shares of a position to clear its debt with no dust.
+  - `encodeSupplyCollateral({ amount, marketParams, onBehalf })` — `supplyCollateral`.
+  - `encodeWithdrawCollateral({ amount, marketParams, onBehalf, receiver })` — `withdrawCollateral`.
 
 From `@vetro-protocol/morpho-blue-market`:
 

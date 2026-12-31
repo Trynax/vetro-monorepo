@@ -20,17 +20,21 @@ import type { Address } from "viem";
 
 import { OutputLabel, type UnitPreview } from "./outputLabel";
 import { SwapFees } from "./swapFees";
+import { withFailureDescription } from "./swapProgressDrawer";
 import type { ClaimRedeemFlowStatus } from "./types";
 
 type Props = {
   amountBigInt: bigint;
   amountLocked: bigint;
+  failureDescription?: string;
   flowStatus: ClaimRedeemFlowStatus;
   fromAmount: string;
   fromToken: TokenWithGateway;
   inputError: InputError | undefined;
+  inputsDisabled?: boolean;
   isLoading: boolean;
   isPreviewError: boolean;
+  notice?: ReactNode;
   onInputChange: (value: string) => void;
   onMaxClick: VoidFunction;
   onRetry?: VoidFunction;
@@ -92,16 +96,35 @@ function SubmitLabel({
   return t("pages.swap.redeem-queue.redeem");
 }
 
+const isSubmitDisabled = ({
+  flowStatus,
+  inputError,
+  isDataLoaded,
+  isPaused,
+  isPreviewError,
+}: Pick<Props, "flowStatus" | "inputError" | "isPreviewError"> & {
+  isDataLoaded: boolean;
+  isPaused: boolean;
+}) =>
+  isPaused ||
+  !isDataLoaded ||
+  !!inputError ||
+  isPreviewError ||
+  isFlowInProgress(flowStatus);
+
 export function ClaimRedeemProgressDrawer({
   amountBigInt,
   amountLocked,
+  failureDescription,
   flowStatus,
   fromAmount,
   fromToken,
   inputError,
+  inputsDisabled = false,
   isLoading,
   isPreviewError,
   networkFee,
+  notice,
   onInputChange,
   onMaxClick,
   onRetry,
@@ -129,12 +152,13 @@ export function ClaimRedeemProgressDrawer({
   const renderRetry = flowStatus === "redeem-error";
   const isDataLoaded =
     !isLoading && tokenConfig !== undefined && outputBigInt !== undefined;
-  const isDisabled =
-    isPaused ||
-    !isDataLoaded ||
-    !!inputError ||
-    isPreviewError ||
-    isFlowInProgress(flowStatus);
+  const isDisabled = isSubmitDisabled({
+    flowStatus,
+    inputError,
+    isDataLoaded,
+    isPaused,
+    isPreviewError,
+  });
 
   return (
     <div className="flex h-full flex-col">
@@ -148,10 +172,13 @@ export function ClaimRedeemProgressDrawer({
               }
             />
           }
+          disabled={inputsDisabled}
           fiatValue={<RenderFiatValue token={fromToken} value={amountBigInt} />}
-          headerAction={slippageControl}
+          headerAction={inputsDisabled ? undefined : slippageControl}
           label={t("pages.swap.redeem-queue.enter-amount-to-redeem")}
-          maxButton={<MaxButton onClick={onMaxClick} />}
+          maxButton={
+            inputsDisabled ? undefined : <MaxButton onClick={onMaxClick} />
+          }
           onChange={onInputChange}
           tokenSelector={<TokenSelectorReadOnly {...fromToken} />}
           value={fromAmount}
@@ -168,11 +195,15 @@ export function ClaimRedeemProgressDrawer({
           }
           label={t("pages.swap.form.you-will-receive-estimated")}
           tokenSelector={
-            <TokenDropdown
-              onChange={onTokenChange}
-              tokens={whitelistedTokens}
-              value={toToken}
-            />
+            inputsDisabled ? (
+              <TokenSelectorReadOnly {...toToken} />
+            ) : (
+              <TokenDropdown
+                onChange={onTokenChange}
+                tokens={whitelistedTokens}
+                value={toToken}
+              />
+            )
           }
           value={outputValue}
         />
@@ -216,8 +247,11 @@ export function ClaimRedeemProgressDrawer({
             {t("pages.swap.progress.swap-progress")}
           </p>
           <div className="border-t border-gray-200">
-            <VerticalStepper steps={steps} />
+            <VerticalStepper
+              steps={withFailureDescription(steps, failureDescription)}
+            />
           </div>
+          {notice}
         </div>
       )}
     </div>

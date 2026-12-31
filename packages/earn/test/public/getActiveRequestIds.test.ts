@@ -75,6 +75,17 @@ describe("getActiveRequestIds", function () {
     );
   });
 
+  it("should throw an error if the block number is not a bigint", async function () {
+    const parameters = {
+      ...validParameters,
+      blockNumber: 1,
+    };
+    // @ts-expect-error - Testing invalid input
+    await expect(getActiveRequestIds(client, parameters)).rejects.toThrow(
+      "Block number must be a bigint",
+    );
+  });
+
   it("should call readContract if all parameters are valid", async function () {
     const requestIds = [BigInt(1), BigInt(2), BigInt(3)];
 
@@ -86,8 +97,27 @@ describe("getActiveRequestIds", function () {
       abi: expect.anything(),
       address: validParameters.address,
       args: [validParameters.account],
+      blockNumber: undefined,
       functionName: "getActiveRequestIds",
     });
     expect(result).toEqual(requestIds);
+  });
+
+  it("should return the request ids at the given block", async function () {
+    vi.mocked(readContract).mockResolvedValueOnce([BigInt(4)]);
+
+    const result = await getActiveRequestIds(client, {
+      ...validParameters,
+      blockNumber: 100n,
+    });
+
+    expect(result).toEqual([BigInt(4)]);
+    expect(readContract).toHaveBeenCalledWith(client, {
+      abi: expect.anything(),
+      address: validParameters.address,
+      args: [validParameters.account],
+      blockNumber: 100n,
+      functionName: "getActiveRequestIds",
+    });
   });
 });

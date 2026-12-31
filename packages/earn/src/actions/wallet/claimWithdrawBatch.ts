@@ -1,180 +1,101 @@
 import { isAddressValid } from "@vetro-protocol/core";
-import { EventEmitter } from "events";
-import { toPromiseEvent } from "to-promise-event";
 import {
   type Address,
-  type TransactionReceipt,
-  type WalletClient,
+  type Client,
   encodeFunctionData,
   isAddress,
   isAddressEqual,
   zeroAddress,
 } from "viem";
-import { waitForTransactionReceipt, writeContract } from "viem/actions";
+import { getBlock, writeContract } from "viem/actions";
 
 import { stakingVaultAbi } from "../../abi/stakingVaultAbi.ts";
-import type { ClaimWithdrawBatchEvents } from "../../types.ts";
+
+import { checkRequestClaimable } from "./checkRequestClaimable.ts";
 
 export type ClaimWithdrawBatchParams = {
+  address: Address;
   receiver: Address;
   requestIds: readonly bigint[];
-  vaultAddress: Address;
 };
 
-const canClaimWithdrawBatch = function ({
-  client,
+export function validateClaimWithdrawBatch({
+  address,
   receiver,
   requestIds,
-  vaultAddress,
-}: {
-  client: WalletClient;
-  receiver: Address;
-  requestIds: readonly bigint[];
-  vaultAddress: Address;
-}): {
-  canClaimWithdrawBatch: boolean;
-  reason?: string;
-} {
-  if (!client) {
-    return {
-      canClaimWithdrawBatch: false,
-      reason: "Client is not defined",
-    };
+}: ClaimWithdrawBatchParams) {
+  if (!isAddressValid(address)) {
+    return "Invalid StakingVault address";
   }
-  if (!client.chain) {
-    return {
-      canClaimWithdrawBatch: false,
-      reason: "Chain is not defined on wallet client",
-    };
-  }
-  if (!client.account) {
-    return {
-      canClaimWithdrawBatch: false,
-      reason: "Client must have an account",
-    };
-  }
-  if (!isAddressValid(vaultAddress)) {
-    return {
-      canClaimWithdrawBatch: false,
-      reason: "Invalid StakingVault address",
-    };
-  }
-
   if (!receiver || !isAddress(receiver)) {
-    return {
-      canClaimWithdrawBatch: false,
-      reason: "Invalid receiver address",
-    };
+    return "Invalid receiver address";
   }
   if (isAddressEqual(receiver, zeroAddress)) {
-    return {
-      canClaimWithdrawBatch: false,
-      reason: "Receiver address cannot be zero address",
-    };
+    return "Receiver address cannot be zero address";
   }
-
   if (!Array.isArray(requestIds)) {
-    return {
-      canClaimWithdrawBatch: false,
-      reason: "Request IDs must be an array",
-    };
+    return "Request IDs must be an array";
   }
   if (requestIds.length === 0) {
-    return {
-      canClaimWithdrawBatch: false,
-      reason: "Request IDs array cannot be empty",
-    };
+    return "Request IDs array cannot be empty";
   }
-  for (const requestId of requestIds) {
-    if (typeof requestId !== "bigint") {
-      return {
-        canClaimWithdrawBatch: false,
-        reason: "All request IDs must be bigints",
-      };
-    }
+  if (requestIds.some((requestId) => typeof requestId !== "bigint")) {
+    return "All request IDs must be bigints";
   }
+  return undefined;
+}
 
-  return { canClaimWithdrawBatch: true };
-};
+export async function checkClaimWithdrawBatch(
+  client: Client,
+  { account, ...params }: ClaimWithdrawBatchParams & { account: Address },
+) {
+  const reason = validateClaimWithdrawBatch(params);
+  if (reason) {
+    return reason;
+  }
+  const { timestamp } = await getBlock(client);
+  const reasons = await Promise.all(
+    params.requestIds.map((requestId) =>
+      checkRequestClaimable(client, {
+        account,
+        address: params.address,
+        blockTimestamp: timestamp,
+        requestId,
+      }),
+    ),
+  );
+  return reasons.find((requestReason) => requestReason !== undefined);
+}
 
-const runClaimWithdrawBatch = (
-  walletClient: WalletClient,
-  { receiver, requestIds, vaultAddress }: ClaimWithdrawBatchParams,
-) =>
-  async function (emitter: EventEmitter<ClaimWithdrawBatchEvents>) {
-    try {
-      const { canClaimWithdrawBatch: canClaimWithdrawBatchFlag, reason } =
-        canClaimWithdrawBatch({
-          client: walletClient,
-          receiver,
-          requestIds,
-          vaultAddress,
-        });
-
-      if (!canClaimWithdrawBatchFlag) {
-        emitter.emit("claim-withdraw-batch-failed-validation", reason!);
-        return;
-      }
-
-      emitter.emit("pre-claim-withdraw-batch");
-
-      const claimWithdrawBatchHash = await writeContract(walletClient, {
-        abi: stakingVaultAbi,
-        account: walletClient.account!,
-        address: vaultAddress,
-        args: [requestIds, receiver],
-        chain: walletClient.chain,
-        functionName: "claimWithdrawBatch",
-      }).catch(function (error: Error) {
-        emitter.emit("user-signing-claim-withdraw-batch-error", error);
-      });
-
-      if (!claimWithdrawBatchHash) {
-        return;
-      }
-
-      emitter.emit("user-signed-claim-withdraw-batch", claimWithdrawBatchHash);
-
-      const claimWithdrawBatchReceipt = await waitForTransactionReceipt(
-        walletClient,
-        {
-          hash: claimWithdrawBatchHash,
-        },
-      ).catch(function (error: Error) {
-        emitter.emit("claim-withdraw-batch-failed", error);
-      });
-
-      if (!claimWithdrawBatchReceipt) {
-        return;
-      }
-
-      const claimWithdrawBatchEventMap: Record<
-        TransactionReceipt["status"],
-        keyof ClaimWithdrawBatchEvents
-      > = {
-        reverted: "claim-withdraw-batch-transaction-reverted",
-        success: "claim-withdraw-batch-transaction-succeeded",
-      };
-
-      emitter.emit(
-        claimWithdrawBatchEventMap[claimWithdrawBatchReceipt.status],
-        claimWithdrawBatchReceipt,
-      );
-    } catch (error) {
-      emitter.emit("unexpected-error", error as Error);
-    } finally {
-      emitter.emit("claim-withdraw-batch-settled");
-    }
-  };
-
-export const claimWithdrawBatch = (
-  ...args: Parameters<typeof runClaimWithdrawBatch>
-) => toPromiseEvent<ClaimWithdrawBatchEvents>(runClaimWithdrawBatch(...args));
+export async function claimWithdrawBatch(
+  client: Client,
+  params: ClaimWithdrawBatchParams,
+) {
+  if (!client.account) {
+    throw new Error("Client must have an account");
+  }
+  if (!client.chain) {
+    throw new Error("Chain is not defined on wallet client");
+  }
+  const reason = validateClaimWithdrawBatch(params);
+  if (reason) {
+    throw new Error(reason);
+  }
+  const { address, receiver, requestIds } = params;
+  return writeContract(client, {
+    abi: stakingVaultAbi,
+    account: client.account,
+    address,
+    args: [requestIds, receiver],
+    chain: client.chain,
+    functionName: "claimWithdrawBatch",
+  });
+}
 
 export const encodeClaimWithdrawBatch = ({
   receiver,
   requestIds,
-}: Omit<ClaimWithdrawBatchParams, "vaultAddress">) =>
+}: Omit<ClaimWithdrawBatchParams, "address">) =>
   encodeFunctionData({
     abi: stakingVaultAbi,
     args: [requestIds, receiver],

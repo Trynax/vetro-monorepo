@@ -6,6 +6,20 @@ export const chartLineStyle = {
 
 export const chartPadding = { bottom: 30, left: 60, right: 16, top: 10 };
 
+const minBarDomainPadding = 12;
+
+export function getBarDomainPadding({
+  barCount,
+  chartWidth,
+}: {
+  barCount: number;
+  chartWidth: number;
+}) {
+  const plotWidth = chartWidth - chartPadding.left - chartPadding.right;
+  const halfBarWidth = plotWidth / (4 * (barCount + 2));
+  return Math.max(minBarDomainPadding, Math.ceil(halfBarWidth));
+}
+
 export const tooltipProps = {
   constrainToVisibleArea: true,
   cornerRadius: 8,

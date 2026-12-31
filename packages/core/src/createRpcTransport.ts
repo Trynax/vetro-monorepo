@@ -12,9 +12,9 @@ import { type Chain, fallback, http } from "viem";
  * — to collapse the many reads a page or endpoint makes into a handful of round
  * trips.
  */
-export const createRpcTransport = function (chain: Chain) {
+export function createRpcTransport(chain: Chain) {
   const urls = chain.rpcUrls.default.http;
   return urls.length > 1
     ? fallback(urls.map((url) => http(url, { batch: true })))
     : http(urls[0], { batch: true });
-};
+}

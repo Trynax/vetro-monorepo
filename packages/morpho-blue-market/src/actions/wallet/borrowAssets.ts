@@ -99,7 +99,7 @@ const canBorrowAssets = function ({
   return { canBorrowAssets: true };
 };
 
-export const runBorrowAssetsCore = async function ({
+export async function runBorrowAssetsCore({
   emitter,
   params,
   walletClient,
@@ -167,7 +167,7 @@ export const runBorrowAssetsCore = async function ({
   };
 
   emitter.emit(borrowEventMap[borrowReceipt.status], borrowReceipt);
-};
+}
 
 const runBorrowAssets = (
   walletClient: WalletClient,

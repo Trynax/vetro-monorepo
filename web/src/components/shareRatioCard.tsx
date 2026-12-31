@@ -1,10 +1,11 @@
 import { SegmentedControl } from "components/base/segmentedControl";
+import { ChartContainer } from "components/chartContainer";
 import { ChartPlaceholder } from "components/chartPlaceholders";
 import { ClockRevertedIcon } from "components/icons/clockRevertedIcon";
 import { useElementWidth } from "hooks/useElementWidth";
 import { useShareTokenForPeggedToken } from "hooks/useShareTokenForPeggedToken";
 import { useShareValueHistory } from "hooks/useShareValueHistory";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Skeleton from "react-loading-skeleton";
 import type { TokenWithGateway } from "types";
@@ -27,7 +28,6 @@ import {
   VictoryChart,
   VictoryLine,
   VictoryTooltip,
-  VictoryVoronoiContainer,
 } from "victory";
 
 type Props = {
@@ -61,6 +61,7 @@ export function ShareRatioCard({
 }: Props) {
   const { i18n, t } = useTranslation();
   const [period, setPeriod] = useState<ChartPeriod>("3m");
+  const titleId = useId();
   const [chartContainerRef, chartWidth] = useElementWidth();
   const {
     data: chartData,
@@ -79,7 +80,7 @@ export function ShareRatioCard({
     <div className="-translate-y-px border-t border-blue-500 py-6">
       <div className="flex flex-col gap-3">
         <div className="flex w-full items-center justify-between">
-          <span className="text-b-medium text-gray-900">
+          <span className="text-b-medium text-gray-900" id={titleId}>
             <ShareRatioLabel
               peggedToken={peggedToken}
               peggedTokenError={peggedTokenError}
@@ -131,8 +132,9 @@ export function ShareRatioCard({
         ) : (
           <VictoryChart
             containerComponent={
-              <VictoryVoronoiContainer
+              <ChartContainer
                 labelComponent={<VictoryTooltip {...tooltipProps} />}
+                labelledBy={titleId}
                 labels={({ datum }: { datum: { x: number; y: number } }) =>
                   `${formatDate(datum.x / 1000, i18n.language, "UTC")}  ${formatShareValue(datum.y)} ${peggedToken?.symbol ?? ""}`
                 }

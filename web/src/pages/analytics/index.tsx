@@ -4,6 +4,7 @@ import { PageTitle } from "components/base/pageTitle";
 import { SegmentedControl } from "components/base/segmentedControl";
 import { ExitCooldownCard } from "components/exitCooldownCard";
 import { NetRevenueCard, RevenueSourcesCard } from "components/netRevenueCard";
+import { RevenueHistoryCard } from "components/revenueHistoryCard";
 import { ShareRatioCard } from "components/shareRatioCard";
 import { StakedCard } from "components/stakedCard";
 import { StripedDivider } from "components/stripedDivider";
@@ -120,8 +121,12 @@ export const Analytics = function () {
       </div>
       {selectedTab === "overview" ? (
         <>
-          <AllocationRow>
+          <AllocationRow className="md:divide-x md:divide-gray-200">
             <TvlCard
+              peggedToken={selectedToken}
+              peggedTokenError={isPeggedTokensError}
+            />
+            <BalanceSheetCard
               peggedToken={selectedToken}
               peggedTokenError={isPeggedTokensError}
             />
@@ -156,13 +161,19 @@ export const Analytics = function () {
               />
             </div>
           </AllocationRow>
-          <AllocationRow isLast>
+          <AllocationRow>
             <div className="flex-1 px-3 md:px-14">
               <ApyHistoryCard
                 peggedToken={selectedToken}
                 peggedTokenError={isPeggedTokensError}
               />
             </div>
+          </AllocationRow>
+          <AllocationRow isLast>
+            <YieldCard
+              peggedToken={selectedToken}
+              peggedTokenError={isPeggedTokensError}
+            />
           </AllocationRow>
         </>
       ) : (
@@ -178,6 +189,14 @@ export const Analytics = function () {
               peggedToken={selectedToken}
               peggedTokenError={isPeggedTokensError}
             />
+          </AllocationRow>
+          <AllocationRow>
+            <div className="flex-1 px-3 md:px-14">
+              <RevenueHistoryCard
+                peggedToken={selectedToken}
+                peggedTokenError={isPeggedTokensError}
+              />
+            </div>
           </AllocationRow>
           <AllocationRow>
             <BalanceSheetCard

@@ -1,6 +1,7 @@
 import { type DexPoolReward, type Token } from "@vetro-protocol/core";
 import { type Address } from "viem";
 
+import { type CampaignSource } from "../config/campaignSources";
 import { type Dex } from "../config/dexes";
 
 export type PoolCoin = {
@@ -68,6 +69,11 @@ export type StakeDaoPoolCampaign = PoolCampaignBase & {
 };
 
 export type PoolCampaign = MerklPoolCampaign | StakeDaoPoolCampaign;
+
+export type PoolCampaignData = {
+  campaigns: Record<string, PoolCampaign[]>;
+  unavailableSources: CampaignSource[];
+};
 
 export type GaugeEmission = {
   estCrvPerDay: number; // estimated CRV directed to this gauge per day

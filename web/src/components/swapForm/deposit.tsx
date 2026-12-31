@@ -1,35 +1,37 @@
-import { useAddTokenToWallet } from "@hemilabs/react-hooks/useAddTokenToWallet";
 import { useNativeBalance } from "@hemilabs/react-hooks/useNativeBalance";
 import { useNeedsApproval } from "@hemilabs/react-hooks/useNeedsApproval";
 import { useTokenBalance } from "@hemilabs/react-hooks/useTokenBalance";
-import type { FetchStatus, QueryStatus } from "@tanstack/react-query";
 import { ApproveSection } from "components/approveSection";
 import { RenderFiatValue } from "components/base/fiatValue";
-import { Toast, type ToastContent } from "components/base/toast";
 import { FormSection, FormSectionItem } from "components/feesContainer";
 import { SetMaxErc20Balance } from "components/setMaxErc20Balance";
 import { TokenDropdown } from "components/tokenDropdown";
 import { TokenInput } from "components/tokenInput";
 import { TokenBalance } from "components/tokenInput/tokenBalance";
 import { TokenSelectorReadOnly } from "components/tokenSelectorReadOnly";
-import { useActivityTracking } from "hooks/useActivityTracking";
-import { useDeposit } from "hooks/useDeposit";
+import type { TrackedStep } from "flows/meta";
+import { useEthereumClient } from "hooks/useEthereumClient";
+import { useEthereumWalletClient } from "hooks/useEthereumWalletClient";
+import { useMaxDeposit } from "hooks/useMaxDeposit";
 import { useMaxMint } from "hooks/useMaxMint";
 import { useMintFee } from "hooks/useMintFee";
 import { usePreviewDeposit } from "hooks/usePreviewDeposit";
+import { useStartFlow } from "hooks/useStartFlow";
 import { useSwapMintFees } from "hooks/useSwapMintFees";
 import { useTokenConfig } from "hooks/useTokenConfig";
 import { useTotalMintFees } from "hooks/useTotalMintFees";
+import type { TFunction } from "i18next";
 import { mainnet } from "networks/mainnet";
-import { type FormEvent, useCallback, useState } from "react";
+import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { TokenWithGateway } from "types";
 import { applyBps } from "utils/bigint";
-import { formatFiatNumberRoundDown, formatNumber } from "utils/format";
+import { formatFiatNumberRoundDown } from "utils/format";
 import { getInputError } from "utils/inputError";
 import { applySlippage } from "utils/slippage";
 import { formatAmount } from "utils/token";
-import { parseUnits } from "viem";
+import { type Address, parseUnits } from "viem";
+import { useAccount } from "wagmi";
 
 import { Form } from "./form";
 import { OutputLabel } from "./outputLabel";
@@ -37,10 +39,11 @@ import { RedeemQueueSection } from "./redeemQueueSection";
 import { SlippageSettings } from "./slippageSettings";
 import { StakeSection } from "./stakeSection";
 import { SubmitButton } from "./submitButton";
-import { type DepositFlowStatus, SwapDepositDrawer } from "./swapDepositDrawer";
+import { getStakeActivityText, getSwapActivity } from "./swapActivity";
 import { SwapFees } from "./swapFees";
 import { TreasuryReserves } from "./treasuryReserves";
 import { useStakeAfterSwap } from "./useStakeAfterSwap";
+import { isSwapEntry } from "./useSwapInProgress";
 
 type Props = {
   amountBigInt: bigint;
@@ -60,6 +63,64 @@ type Props = {
   whitelistedTokens: TokenWithGateway[];
 };
 
+const getActiveMaxDeposit = (
+  depositActive: boolean | undefined,
+  maxDeposit: bigint | undefined,
+) => (depositActive ? maxDeposit : undefined);
+
+const getTrackedSteps = function ({
+  fromAmount,
+  fromToken,
+  stake,
+  t,
+  toAmount,
+  toToken,
+}: {
+  fromAmount: string;
+  fromToken: TokenWithGateway;
+  stake: boolean;
+  t: TFunction;
+  toAmount: string;
+  toToken: TokenWithGateway;
+}): [TrackedStep, ...TrackedStep[]] {
+  const { activity, toast } = getSwapActivity({
+    fromAmount,
+    fromToken,
+    t,
+    toAmount,
+    toToken,
+  });
+  if (!stake) {
+    return [{ activity, stepId: "deposit", toast }];
+  }
+  return [
+    { activity, stepId: "deposit" },
+    {
+      activity: {
+        page: "earn",
+        text: getStakeActivityText({ amount: toAmount, t, token: toToken }),
+        title: `${t("nav.earn")} · ${t("pages.earn.stake.deposit")}`,
+      },
+      stepId: "stake",
+      toast: {
+        description: t("pages.earn.stake.deposit-toast-description"),
+        title: t("pages.earn.stake.deposit-toast-title"),
+      },
+    },
+  ];
+};
+
+const toStakeInput = ({
+  approve10x,
+  peggedToken,
+  stake,
+}: {
+  approve10x: boolean;
+  peggedToken: Address;
+  stake: { stakingVaultAddress: Address } | undefined;
+}) =>
+  stake && { approve10x, peggedToken, vaultAddress: stake.stakingVaultAddress };
+
 export function Deposit({
   amountBigInt,
   approve10x,
@@ -77,30 +138,11 @@ export function Deposit({
   toToken,
   whitelistedTokens,
 }: Props) {
-  const { mutate: watchToken } = useAddTokenToWallet({
-    token: {
-      address: toToken.address,
-      chainId: toToken.chainId,
-      extensions: { logoURI: toToken.logoURI },
-    },
-  });
   const { t } = useTranslation();
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [flowStatus, setFlowStatus] = useState<DepositFlowStatus>("idle");
-  const [toast, setToast] = useState<ToastContent | null>(null);
-
-  const handleDrawerClose = useCallback(
-    function handleDrawerClose() {
-      setIsDrawerOpen(false);
-      if (flowStatus === "deposited") {
-        onReset();
-      }
-    },
-    [flowStatus, onReset],
-  );
-  // Captures whether approval was needed when the flow started, because
-  // useNeedsApproval flips to false after a successful approval tx.
-  const [startedWithApproval, setStartedWithApproval] = useState(false);
+  const { address: account } = useAccount();
+  const { data: walletClient } = useEthereumWalletClient();
+  const publicClient = useEthereumClient();
+  const { mutate: runFlow } = useStartFlow("gateway.deposit");
 
   const { data: fromTokenBalance } = useTokenBalance({
     address: fromToken.address,
@@ -108,6 +150,12 @@ export function Deposit({
   });
 
   const { data: nativeBalanceData } = useNativeBalance(mainnet.id);
+
+  const maxDepositQuery = useMaxDeposit({
+    gatewayAddress: fromToken.gatewayAddress,
+    tokenIn: fromToken.address,
+  });
+  const { data: maxDeposit } = maxDepositQuery;
 
   const { data: needsApproval, isError: isNeedsApprovalError } =
     useNeedsApproval({
@@ -149,89 +197,10 @@ export function Deposit({
       ? undefined
       : applySlippage({ preview: depositPreview, slippage });
 
-  const { onCompleted, onFailed, onPending, onTransactionHash } =
-    useActivityTracking({
-      page: "swap",
-      text: t("pages.swap.activity.swap-text", {
-        fromAmount: fromInputValue,
-        fromSymbol: fromToken.symbol,
-        toAmount: outputValue,
-        toSymbol: toToken.symbol,
-      }),
-      title: t("nav.swap"),
-    });
-
   const stakeAfterSwap = useStakeAfterSwap({
     approve10x,
     depositPreview,
-    onSuccess: setToast,
-    outputValue,
     peggedToken: toToken,
-  });
-
-  const depositMutation = useDeposit({
-    amountIn: amountBigInt,
-    approveAmount,
-    gatewayAddress: fromToken.gatewayAddress,
-    onEmitter(emitter) {
-      emitter.on("user-signed-approval", () => setFlowStatus("approving"));
-      emitter.on("approve-transaction-succeeded", () =>
-        setFlowStatus("approved"),
-      );
-      emitter.on("approve-transaction-reverted", () =>
-        setFlowStatus("approve-error"),
-      );
-      emitter.on("user-signing-approval-error", () =>
-        setFlowStatus("approve-error"),
-      );
-      emitter.on("pre-deposit", () => setFlowStatus("deposit-ready"));
-      emitter.on("user-signed-deposit", function (hash) {
-        onTransactionHash(hash);
-        onPending();
-        setFlowStatus("depositing");
-      });
-      emitter.on("deposit-failed", function () {
-        onFailed();
-        setFlowStatus("deposit-error");
-      });
-      emitter.on("deposit-transaction-succeeded", function (receipt) {
-        onCompleted();
-        setFlowStatus("deposited");
-        if (stakeAfterSwap.enabled) {
-          stakeAfterSwap.onMinted(receipt.logs);
-          return;
-        }
-        setToast({
-          description: t("pages.swap.toast.swap-success-description", {
-            fromAmount: formatNumber(fromInputValue),
-            fromSymbol: fromToken.symbol,
-            toAmount: formatNumber(outputValue),
-            toSymbol: toToken.symbol,
-          }),
-          title: t("pages.swap.toast.swap-success-title"),
-        });
-        watchToken();
-      });
-      emitter.on("deposit-transaction-reverted", function () {
-        onFailed();
-        setFlowStatus("deposit-error");
-      });
-      emitter.on("user-signing-deposit-error", function () {
-        onFailed();
-        setFlowStatus("deposit-error");
-      });
-      emitter.on("deposit-failed-validation", function () {
-        onFailed();
-        setFlowStatus("deposit-error");
-      });
-      emitter.on("unexpected-error", function () {
-        onFailed();
-        setFlowStatus("deposit-error");
-      });
-    },
-    peggedToken: toToken,
-    slippage,
-    tokenIn: fromToken.address,
   });
 
   const nativeBalance = nativeBalanceData?.value;
@@ -239,13 +208,14 @@ export function Deposit({
   const inputError = getInputError({
     amount: amountBigInt,
     depositPreview,
+    maxDeposit: getActiveMaxDeposit(tokenConfig?.depositActive, maxDeposit),
     maxMint,
     nativeBalance,
     tokenBalance: fromTokenBalance,
   });
 
   // This is measured in ETH - paid to the network for operating
-  const networkFeeQueryData = useSwapMintFees({
+  const networkFee = useSwapMintFees({
     amount: amountBigInt,
     approveAmount,
     fromToken,
@@ -276,48 +246,75 @@ export function Deposit({
     depositPreview === undefined ||
     needsApproval === undefined ||
     tokenConfig === undefined ||
+    maxDepositQuery.isLoading ||
     (maxMint === undefined && !isMaxMintError) ||
     stakeAfterSwap.isLoading;
 
   const isAllowanceError = () =>
     isNeedsApprovalError || stakeAfterSwap.isAllowanceError;
 
-  const mint = function (withApproval: boolean) {
-    setFlowStatus(withApproval ? "approving" : "deposit-ready");
-    depositMutation.mutate(undefined, {
-      onError: () =>
-        setFlowStatus(withApproval ? "approve-error" : "deposit-error"),
-    });
-  };
+  const isMaxDepositError = () =>
+    maxDepositQuery.isError && maxDepositQuery.data === undefined;
 
-  const handleRetry = function () {
-    if (flowStatus === "deposited") {
-      stakeAfterSwap.retry();
-      return;
-    }
-    mint(startedWithApproval);
-  };
+  const hasFormError = () => Boolean(inputError) || isMaxDepositError();
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (
-      !inputError &&
-      needsApproval !== undefined &&
-      tokenConfig?.depositActive &&
-      depositPreview !== undefined
+      hasFormError() ||
+      needsApproval === undefined ||
+      !tokenConfig?.depositActive ||
+      depositPreview === undefined ||
+      minPeggedTokenOut === undefined ||
+      !account ||
+      !walletClient ||
+      !publicClient
     ) {
-      setStartedWithApproval(!!needsApproval);
-      stakeAfterSwap.start();
-      mint(!!needsApproval);
-      setIsDrawerOpen(true);
+      return;
     }
+    const stake = stakeAfterSwap.stakeStart;
+    const tracked = getTrackedSteps({
+      fromAmount: fromInputValue,
+      fromToken,
+      stake: Boolean(stake),
+      t,
+      toAmount: outputValue,
+      toToken,
+    });
+    runFlow({
+      input: {
+        address: fromToken.gatewayAddress,
+        amountIn: amountBigInt,
+        approveAmount: approveAmount ?? amountBigInt,
+        minPeggedTokenOut,
+        receiver: account,
+        slippage,
+        stake: toStakeInput({
+          approve10x,
+          peggedToken: toToken.address,
+          stake,
+        }),
+        tokenIn: fromToken.address,
+      },
+      meta: {
+        fromAmount: fromInputValue,
+        fromToken,
+        outputAmount: depositPreview,
+        outputValue,
+        stake,
+        startedWithApproval: needsApproval,
+        toToken,
+        tracked,
+        type: "gateway.deposit",
+      },
+      onEvents(emitter) {
+        emitter.on("deposit-transaction-succeeded", onReset);
+      },
+      publicClient,
+      replaces: isSwapEntry,
+      walletClient,
+    });
   }
-
-  const networkFee = {
-    data: networkFeeQueryData.fees,
-    fetchStatus: (amountBigInt > 0n ? "fetching" : "idle") as FetchStatus,
-    status: (networkFeeQueryData.isError ? "error" : "pending") as QueryStatus,
-  };
 
   return (
     <>
@@ -370,6 +367,7 @@ export function Deposit({
           isActiveError={isTokenConfigError}
           isAllowanceError={isAllowanceError()}
           isLoading={isLoading()}
+          isMaxDepositError={isMaxDepositError()}
           isPreviewError={isDepositPreviewError}
         />
       </Form>
@@ -403,33 +401,6 @@ export function Deposit({
         showTopBorder={amountBigInt !== 0n}
         whitelistedTokens={whitelistedTokens}
       />
-      {isDrawerOpen && flowStatus !== "idle" && (
-        <SwapDepositDrawer
-          flowStatus={flowStatus}
-          fromAmount={fromInputValue}
-          fromToken={fromToken}
-          isOutputError={isDepositPreviewError}
-          networkFee={networkFee}
-          onClose={handleDrawerClose}
-          onRetry={handleRetry}
-          oracleToken={fromToken.address}
-          outputAmount={depositPreview}
-          outputValue={outputValue}
-          protocolFee={protocolFeeQueryData}
-          showApproveStep={startedWithApproval}
-          stake={stakeAfterSwap.drawerStake}
-          totalFees={totalMintFeesQueryData}
-          toToken={toToken}
-          unitPreview={unitDepositPreview}
-        />
-      )}
-      {toast && (
-        <Toast
-          description={toast.description}
-          onClose={() => setToast(null)}
-          title={toast.title}
-        />
-      )}
     </>
   );
 }

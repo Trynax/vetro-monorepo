@@ -23,7 +23,7 @@ export const previewDepositQueryKey = ({
   amountIn.toString(),
 ];
 
-export const previewDepositTokenOptions = ({
+const previewDepositTokenOptions = ({
   amountIn,
   chainId,
   client,
@@ -52,6 +52,7 @@ export const previewDepositTokenOptions = ({
       gatewayAddress,
       tokenIn,
     }),
+    refetchInterval: 24_000,
   });
 
 export const usePreviewDeposit = function ({

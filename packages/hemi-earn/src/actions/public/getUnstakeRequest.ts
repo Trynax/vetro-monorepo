@@ -15,7 +15,7 @@ export type UnstakeRequest = {
   unstakingRequestId: bigint;
 };
 
-export const getUnstakeRequest = async function (
+export async function getUnstakeRequest(
   client: Client,
   {
     address,
@@ -41,4 +41,4 @@ export const getUnstakeRequest = async function (
     args: [requestId],
     functionName: "unstakeRequests",
   });
-};
+}

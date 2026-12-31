@@ -5,6 +5,7 @@ import type { ComponentProps } from "react";
 
 type Props = {
   customFormatter?: ComponentProps<typeof RenderFiatValue>["customFormatter"];
+  queryStatus?: ComponentProps<typeof RenderFiatValue>["queryStatus"];
   token: Token;
   value: bigint | undefined;
 };

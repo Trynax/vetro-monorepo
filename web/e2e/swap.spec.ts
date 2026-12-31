@@ -34,7 +34,11 @@ import {
   createTestWalletClient,
 } from "./anvil";
 import { test } from "./fixtures/wallet";
-import { getMainnetToken, waitForBalance } from "./helpers";
+import {
+  expectDrawerToClose,
+  getMainnetToken,
+  waitForBalance,
+} from "./helpers";
 
 const usdc = getMainnetToken("USDC");
 const usdcSymbol = new RegExp(usdc.symbol);
@@ -234,9 +238,9 @@ async function expectSwapAndStakeCompleted({
   page: Page;
   stakeTxHash: Hex;
 }) {
-  await expect(
+  await expectDrawerToClose(
     page.getByRole("heading", { name: "Swap in progress" }),
-  ).toBeHidden({ timeout: 15_000 });
+  );
   await expect(
     page.locator('input[type="text"]:not([disabled])').first(),
   ).toHaveValue("0", { timeout: 15_000 });
